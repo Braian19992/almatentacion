@@ -1,0 +1,1669 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Alma Tentación — Tablero</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAM185dRVao9_uBgjHDAcjaK2VgIEkxf60",
+  authDomain: "almatentacion.firebaseapp.com",
+  projectId: "almatentacion",
+  storageBucket: "almatentacion.firebasestorage.app",
+  messagingSenderId: "180829580822",
+  appId: "1:180829580822:web:d7536de5df15b510ff4f37"
+};
+
+const app = initializeApp(firebaseConfig);
+const firestore = getFirestore(app);
+const DOC = doc(firestore, 'alma', 'datos');
+
+// Exponer funciones al scope global para que el resto del JS las use
+window._fbSave = async function(data){
+  try{
+    await setDoc(DOC, data);
+    document.getElementById('sync-estado').textContent='☁️ Sincronizado';
+    document.getElementById('sync-estado').style.color='#3B6D11';
+  }catch(e){
+    document.getElementById('sync-estado').textContent='⚠️ Error al sincronizar';
+    document.getElementById('sync-estado').style.color='#A32D2D';
+  }
+};
+
+window._fbListen = function(callback){
+  onSnapshot(DOC, function(snap){
+    if(snap.exists()){
+      callback(snap.data());
+    }
+  });
+};
+
+// Iniciar escucha cuando el DOM esté listo
+window.addEventListener('DOMContentLoaded', function(){
+  document.getElementById('sync-estado').textContent='🔄 Conectando...';
+  window._fbListen(function(data){
+    // Solo actualizar si los datos vienen de otra sesión
+    if(window._ignorarProximaSync){window._ignorarProximaSync=false;return;}
+    if(data.ventas!==undefined)db.ventas=data.ventas||[];
+    if(data.gastos!==undefined)db.gastos=data.gastos||[];
+    if(data.recetas!==undefined)db.recetas=data.recetas||[];
+    if(data.insumos!==undefined)db.insumos=data.insumos||[];
+    if(data.inversiones!==undefined)db.inversiones=data.inversiones||[];
+    if(data.precios!==undefined)db.precios=data.precios||[];
+    if(data.pedidos!==undefined)db.pedidos=data.pedidos||[];
+    // Migraciones
+    db.gastos.forEach(function(g){if(!g.tipo)g.tipo='operativo';});
+    db.precios.forEach(function(p){if(!p.composicion)p.composicion=[];});
+    if(!db.retiros)db.retiros=[];
+    // Guardar localmente también
+    try{localStorage.setItem('alma-tent-v3',JSON.stringify(db));}catch(e){}
+    // Renderizar todo
+    renderInsumos();renderVSelectReceta();renderPreciosSelect();renderVentaSelect();
+    renderVentas();renderGastos();renderInversiones();renderCaja();renderPedidos();actualizarBadgePedidos();renderHistorial();renderResumen();
+    setTimeout(calcSimulador,100);
+    document.getElementById('sync-estado').textContent='☁️ Sincronizado';
+    document.getElementById('sync-estado').style.color='#3B6D11';
+  });
+});
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --crema:#FAF0E8;--crema2:#F2E4D4;--crema3:#FFF8F3;
+  --marron:#5C2D0E;--marron2:#8B4513;--marron3:#A0522D;
+  --rosa:#C4846A;--borde:#D4A090;--texto:#3D1A08;--textos:#7A4030;
+}
+body{background:var(--crema3);font-family:Georgia,serif;min-height:100vh;padding:0 0 3rem}
+.wrap{max-width:960px;margin:0 auto;padding:1.5rem 1rem}
+.header{text-align:center;padding:1.5rem 1rem 1rem;background:var(--crema);border-radius:18px;margin-bottom:1.25rem;border:.5px solid var(--borde)}
+.logo-wrap{width:100px;height:100px;border-radius:50%;overflow:hidden;border:3px solid var(--borde);margin:0 auto .6rem}
+.logo-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.h-titulo{font-size:24px;font-weight:700;color:var(--marron)}
+.h-sub{font-size:11px;color:var(--rosa);letter-spacing:2px;text-transform:uppercase;margin-top:2px;font-family:sans-serif}
+.tabs{display:flex;gap:5px;margin-bottom:1.1rem;flex-wrap:wrap}
+.tab{padding:7px 14px;border:.5px solid var(--borde);border-radius:20px;background:transparent;cursor:pointer;font-size:12px;color:var(--textos);font-family:sans-serif;transition:all .15s}
+.tab.active{background:var(--marron);color:#FAF0E8;border-color:var(--marron);font-weight:500}
+.tab:hover:not(.active){background:var(--crema2)}
+.sec{display:none}.sec.active{display:block}
+.card{background:var(--crema);border:.5px solid var(--borde);border-radius:14px;padding:1rem 1.2rem;margin-bottom:.9rem}
+.card-title{font-size:13px;font-weight:600;color:var(--marron);margin-bottom:.8rem;display:flex;align-items:center;gap:7px;font-family:sans-serif}
+.frow{display:grid;gap:8px;align-items:end;margin-bottom:8px}
+.fg label{font-size:11px;color:var(--textos);display:block;margin-bottom:3px;font-family:sans-serif}
+input[type=text],input[type=number],select{width:100%;padding:7px 10px;font-size:13px;border:.5px solid var(--borde);border-radius:8px;background:var(--crema3);color:var(--texto);font-family:sans-serif;outline:none}
+input:focus,select:focus{border-color:var(--rosa)}
+.btn{padding:6px 13px;border:.5px solid var(--borde);border-radius:20px;background:transparent;cursor:pointer;font-size:12px;color:var(--textos);white-space:nowrap;font-family:sans-serif;transition:all .15s}
+.btn:hover{background:var(--crema2)}
+.btn-pri{background:var(--marron);color:#FAF0E8;border-color:var(--marron)}.btn-pri:hover{background:var(--marron2)}
+.btn-d{color:#A32D2D;border-color:#F09595;padding:5px 9px;border-radius:8px}.btn-d:hover{background:#FCEBEB}
+.btn-s{color:#3B6D11;border-color:#C0DD97}.btn-s:hover{background:#EAF3DE}
+.btn-b{color:var(--marron2);border-color:var(--borde)}.btn-b:hover{background:var(--crema2)}
+.btn-inv{color:#534AB7;border-color:#AFA9EC;padding:4px 9px;border-radius:8px;font-size:11px}.btn-inv:hover{background:#EEEDFE}
+.btn-op{color:#3B6D11;border-color:#C0DD97;padding:4px 9px;border-radius:8px;font-size:11px}.btn-op:hover{background:#EAF3DE}
+table{width:100%;border-collapse:collapse;font-size:12px;font-family:sans-serif}
+th{text-align:left;font-size:11px;font-weight:600;color:var(--textos);padding:5px 7px;border-bottom:.5px solid var(--borde)}
+td{padding:7px 7px;border-bottom:.5px solid var(--borde);color:var(--texto);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--crema2)}
+.badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:11px;font-weight:600;font-family:sans-serif}
+.bv{background:#EAF3DE;color:#27500A}
+.bg2{background:#FCEBEB;color:#791F1F}
+.b-inv{background:#EEEDFE;color:#3C3489}
+.b-op{background:#EAF3DE;color:#27500A}
+.empty{text-align:center;padding:1.5rem;color:var(--rosa);font-size:13px;font-family:sans-serif;font-style:italic}
+.margen-bar-wrap{height:9px;background:var(--crema2);border-radius:5px;overflow:hidden;margin:5px 0;border:.5px solid var(--borde)}
+.margen-bar{height:100%;border-radius:5px}
+.rec-header{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer}
+.rec-actions{display:flex;align-items:center;gap:7px;flex-shrink:0}
+
+/* P&L panel */
+.pl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:1rem}
+.pl-block{background:var(--crema);border:.5px solid var(--borde);border-radius:12px;padding:.9rem 1.1rem}
+.pl-block .lbl{font-size:11px;color:var(--textos);font-family:sans-serif;margin-bottom:3px}
+.pl-block .val{font-size:20px;font-weight:700;font-family:sans-serif}
+.pl-sep{border:none;border-top:.5px dashed var(--borde);margin:.4rem 0}
+.pl-row{display:flex;justify-content:space-between;align-items:center;padding:.35rem 0;font-family:sans-serif;font-size:13px;border-bottom:.5px solid var(--borde)}
+.pl-row:last-child{border-bottom:none}
+.pl-row.total{font-weight:700;font-size:14px;background:var(--crema2);margin:0 -.1rem;padding:.45rem .1rem;border-radius:6px}
+.pl-row.inv-row{background:#EEEDFE;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px}
+.inv-banner{background:#EEEDFE;border:.5px solid #AFA9EC;border-radius:12px;padding:.9rem 1.1rem;margin-bottom:.9rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.inv-banner .lbl{font-size:12px;color:#3C3489;font-family:sans-serif}
+.inv-banner .val{font-size:22px;font-weight:700;color:#3C3489;font-family:sans-serif}
+.inv-banner .sub{font-size:11px;color:#534AB7;font-family:sans-serif;margin-top:2px}
+
+@media(max-width:600px){.frow{grid-template-columns:1fr !important}.pl-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="header">
+  <div class="logo-wrap"><img src="https://i.ibb.co/99BXqHGP/Whats-App-Image-2026-06-15-at-10-12-42-PM-1.jpg" alt="Logo Alma Tentación" /></div>
+  <div class="h-titulo">Alma Tentación</div>
+  <div class="h-sub">Alfajores Artesanales · Hechos con amor</div>
+</div>
+
+<!-- BARRA DE BACKUP -->
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--crema);border:.5px solid var(--borde);border-radius:12px;padding:.65rem 1rem;margin-bottom:1rem">
+  <div style="font-size:12px;color:var(--textos);font-family:sans-serif;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span id="sync-estado" style="font-weight:600;color:var(--textos)">🔄 Conectando...</span>
+    <span style="color:var(--borde)">|</span>
+    <i class="ti ti-device-floppy" style="color:var(--rosa)"></i>
+    <span>Backup local: <span id="backup-estado" style="color:var(--marron);font-weight:600">Sin backup guardado aún</span></span>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-pri" onclick="exportarDatos()" style="font-size:12px"><i class="ti ti-download"></i> Guardar backup</button>
+    <button class="btn btn-b" onclick="document.getElementById('import-file').click()" style="font-size:12px"><i class="ti ti-upload"></i> Cargar backup</button>
+    <input type="file" id="import-file" accept=".json" style="display:none" onchange="importarDatos(event)" />
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab active" onclick="showTab('resumen')"><i class="ti ti-chart-bar"></i> Resumen</button>
+  <button class="tab" onclick="showTab('caja')"><i class="ti ti-cash"></i> Caja</button>
+  <button class="tab" onclick="showTab('pedidos')"><i class="ti ti-clipboard-list"></i> Pedidos <span id="badge-pedidos" style="display:none;background:#E24B4A;color:#fff;border-radius:20px;padding:1px 7px;font-size:10px;font-family:sans-serif;margin-left:3px">0</span></button>
+  <button class="tab" onclick="showTab('insumos')"><i class="ti ti-package"></i> Insumos</button>
+  <button class="tab" onclick="showTab('recetas')"><i class="ti ti-tools-kitchen-2"></i> Recetas</button>
+  <button class="tab" onclick="showTab('precios')"><i class="ti ti-tag"></i> Precios</button>
+  <button class="tab" onclick="showTab('ventas')"><i class="ti ti-coin"></i> Ventas</button>
+  <button class="tab" onclick="showTab('gastos')"><i class="ti ti-receipt"></i> Gastos</button>
+  <button class="tab" onclick="showTab('inversiones')"><i class="ti ti-building-bank"></i> Inversiones</button>
+  <button class="tab" onclick="showTab('historial')"><i class="ti ti-list"></i> Historial</button>
+</div>
+
+<!-- PEDIDOS -->
+<div class="sec" id="sec-pedidos">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-plus"></i> Nuevo pedido</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.8rem;line-height:1.5">
+      Registrá un pedido cuando te lo confirmen. Cuando cobres, apretás <strong>"Pagado"</strong> y pasa automáticamente a Ventas.
+    </p>
+    <div class="frow" style="grid-template-columns:2fr 2fr 1fr auto">
+      <div class="fg"><label>Cliente</label><input type="text" id="ped-cliente" placeholder="Nombre del cliente" /></div>
+      <div class="fg"><label>Presentación</label><select id="ped-pres"><option value="">— Elegí una presentación —</option></select></div>
+      <div class="fg"><label>Canal</label><select id="ped-canal"><option>WhatsApp</option><option>Instagram</option><option>Local / Mostrador</option><option>Mercado Libre</option><option>Revendedor</option><option>Evento / Feria</option><option>Otro</option></select></div>
+      <button class="btn btn-pri" onclick="agregarPedido()"><i class="ti ti-plus"></i> Agregar</button>
+    </div>
+    <div class="frow" style="grid-template-columns:1fr 1fr 2fr">
+      <div class="fg"><label>Fecha del pedido</label><input type="text" id="ped-fecha" /></div>
+      <div class="fg"><label>Fecha de entrega</label><input type="text" id="ped-entrega" placeholder="dd/mm/aaaa" /></div>
+      <div class="fg"><label>Nota (opcional)</label><input type="text" id="ped-nota" placeholder="Ej: Sin maní, con moño, etc." /></div>
+    </div>
+  </div>
+
+  <div id="pedidos-pendientes-wrap">
+    <div class="card-title" style="margin-bottom:.6rem;font-family:sans-serif;font-size:13px;font-weight:600;color:var(--marron)"><i class="ti ti-clock"></i> Pedidos pendientes de pago</div>
+    <div id="lista-pedidos-pendientes"></div>
+  </div>
+
+  <div style="margin-top:1.25rem">
+    <div class="card-title" style="margin-bottom:.6rem;font-family:sans-serif;font-size:13px;font-weight:600;color:var(--textos)"><i class="ti ti-check"></i> Pedidos cobrados (últimos 10)</div>
+    <div id="lista-pedidos-cobrados"></div>
+  </div>
+</div>
+
+<!-- RESUMEN -->
+<div class="sec active" id="sec-resumen">
+  <div id="res-dashboard"></div>
+  <div id="res-pl"></div>
+  <div id="res-inv"></div>
+  <div class="card">
+    <div class="card-title"><i class="ti ti-chart-line"></i> Evolución mensual</div>
+    <div style="display:flex;gap:14px;margin-bottom:8px;font-size:11px;font-family:sans-serif;flex-wrap:wrap">
+      <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:#A0522D;display:inline-block"></span><span style="color:var(--textos)">Ingresos</span></span>
+      <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:#3B6D11;display:inline-block"></span><span style="color:var(--textos)">Ganancia operativa</span></span>
+    </div>
+    <div style="position:relative;width:100%;height:220px"><canvas id="chartEvol" role="img" aria-label="Evolución mensual"></canvas></div>
+  </div>
+</div>
+
+<!-- CAJA -->
+<div class="sec" id="sec-caja">
+  <div class="card" style="background:linear-gradient(135deg,#EAF3DE,#F5F5DE);border-color:#3B6D11">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+      <div>
+        <div style="font-size:12px;font-weight:600;font-family:sans-serif;color:#27500A;letter-spacing:1px;text-transform:uppercase">💵 Caja disponible</div>
+        <div style="font-size:38px;font-weight:700;font-family:sans-serif;color:#27500A" id="caja-total">$0</div>
+        <div style="font-size:12px;font-family:sans-serif;color:#3B6D11;margin-top:3px">Dinero líquido real del negocio hoy</div>
+      </div>
+      <div style="font-size:12px;font-family:sans-serif;color:#3B6D11;line-height:1.8;background:rgba(255,255,255,.5);border-radius:10px;padding:.5rem .9rem">
+        <div>+ Aportes familiares recibidos</div>
+        <div>+ Ingresos por ventas cobrados</div>
+        <div>— Compras de stock</div>
+        <div>— Compras de equipamiento</div>
+        <div>— Gastos operativos pagados</div>
+        <div>— Retiros de dinero</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:1rem">
+    <div class="pl-block" style="background:linear-gradient(135deg,#EAF3DE,#F5F5DE);border-color:#3B6D11">
+      <div class="lbl" style="color:#27500A">💵 Caja disponible</div>
+      <div class="val" style="color:#27500A" id="caja-disp">$0</div>
+      <div style="font-size:11px;color:#3B6D11;font-family:sans-serif;margin-top:3px">Efectivo + Mercado Pago</div>
+    </div>
+    <div class="pl-block" style="background:#E8F4FD;border-color:#90C8EC">
+      <div class="lbl" style="color:#1A5F8A">📦 Valor stock</div>
+      <div class="val" style="color:#1A5F8A" id="caja-stock">$0</div>
+      <div style="font-size:11px;color:#1A5F8A;font-family:sans-serif;margin-top:3px">Capital en mercadería</div>
+    </div>
+    <div class="pl-block" style="background:#FFF3E8;border-color:#D4A090">
+      <div class="lbl" style="color:#8B4513">🔧 Equipamiento</div>
+      <div class="val" style="color:#8B4513" id="caja-equip">$0</div>
+      <div style="font-size:11px;color:#8B4513;font-family:sans-serif;margin-top:3px">Activos físicos del negocio</div>
+    </div>
+    <div class="pl-block" style="background:#FEF0F8;border-color:#E8A8D8">
+      <div class="lbl" style="color:#9C2779">🩷 Aporte a Alma</div>
+      <div class="val" style="color:#9C2779" id="caja-fam">$0</div>
+      <div style="font-size:11px;color:#9C2779;font-family:sans-serif;margin-top:3px">Regalo familiar, no es deuda</div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:1rem">
+    <div class="pl-block" style="background:var(--crema2);border-color:var(--borde)">
+      <div class="lbl">💼 Patrimonio del negocio</div>
+      <div class="val" style="color:var(--marron)" id="caja-patrim">$0</div>
+      <div style="font-size:11px;color:var(--textos);font-family:sans-serif;margin-top:3px">Caja + Stock + Equipamiento</div>
+    </div>
+    <div class="pl-block" style="background:#EAF3DE;border-color:#3B6D11">
+      <div class="lbl" style="color:#27500A">📈 Generado por el negocio</div>
+      <div class="val" style="color:#3B6D11" id="caja-generado">$0</div>
+      <div style="font-size:11px;color:#3B6D11;font-family:sans-serif;margin-top:3px">Ganancia operativa acumulada</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title"><i class="ti ti-calculator"></i> Cómo se calcula tu caja</div>
+    <div id="caja-detalle"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title"><i class="ti ti-arrow-up-circle"></i> Registrar retiro de dinero</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.7rem;line-height:1.5">Cada vez que retirás plata del negocio (para uso personal, compras fuera del negocio, etc.) registralo acá. Resta de la caja disponible.</p>
+    <div class="frow" style="grid-template-columns:2fr 1fr 1fr auto">
+      <div class="fg"><label>Motivo del retiro</label><input type="text" id="ret-desc" placeholder="Ej: Retiro personal, compra materiales..." /></div>
+      <div class="fg"><label>Monto ($)</label><input type="number" id="ret-monto" placeholder="0" min="0" step="1" /></div>
+      <div class="fg"><label>Fecha</label><input type="text" id="ret-fecha" /></div>
+      <button class="btn btn-pri" onclick="agregarRetiro()"><i class="ti ti-minus"></i> Registrar</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title"><i class="ti ti-list"></i> Retiros registrados</div>
+    <div style="overflow-x:auto" id="tabla-retiros"></div>
+  </div>
+
+  <!-- SIMULADOR -->
+  <div class="card" style="background:linear-gradient(135deg,#FAF0E8,#F2E4D4);border-color:var(--borde)">
+    <div class="card-title"><i class="ti ti-target"></i> Simulador — ¿Cuándo llegás a tu objetivo?</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.9rem;line-height:1.5">
+      Calculá cuántas semanas necesitás para retirar un monto sin descuidar el stock mínimo del negocio.
+    </p>
+    <div class="frow" style="grid-template-columns:1fr 1fr 1fr 1fr">
+      <div class="fg">
+        <label>🎯 Objetivo de retiro ($)</label>
+        <input type="number" id="sim-objetivo" value="1000000" step="1000" oninput="calcSimulador()" />
+      </div>
+      <div class="fg">
+        <label>📦 Stock mínimo a mantener ($)</label>
+        <input type="number" id="sim-stock-min" value="200000" step="1000" oninput="calcSimulador()" />
+      </div>
+      <div class="fg">
+        <label>🛒 Medias docenas por semana</label>
+        <input type="number" id="sim-ventas-sem" value="15" min="1" oninput="calcSimulador()" />
+      </div>
+      <div class="fg">
+        <label>💰 Precio promedio por MD ($)</label>
+        <input type="number" id="sim-precio-md" value="11250" step="100" oninput="calcSimulador()" />
+      </div>
+    </div>
+    <div id="sim-resultado" style="margin-top:.75rem"></div>
+    <div id="sim-tabla" style="margin-top:.75rem;overflow-x:auto"></div>
+  </div>
+</div>
+
+<!-- INSUMOS -->
+<div class="sec" id="sec-insumos">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-plus"></i> Agregar insumo</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.7rem;line-height:1.5">Cargá cada materia prima con su precio total de compra y la cantidad del paquete. En las recetas solo elegís el insumo y ponés cuánto usás.</p>
+    <div class="frow" style="grid-template-columns:2fr 1fr 1fr 1fr auto">
+      <div class="fg"><label>Nombre del insumo</label><input type="text" id="ins-nombre" placeholder="Ej: Harina 000" /></div>
+      <div class="fg"><label>Cantidad del paquete</label><input type="number" id="ins-cant" placeholder="1000" min="0" step="any" /></div>
+      <div class="fg"><label>Unidad</label><select id="ins-unidad"><option>g</option><option>kg</option><option>ml</option><option>l</option><option>u</option><option>cdta</option><option>cda</option></select></div>
+      <div class="fg"><label>Precio del paquete ($)</label><input type="number" id="ins-precio" placeholder="0" min="0" step="1" /></div>
+      <button class="btn btn-pri" onclick="agregarInsumo()"><i class="ti ti-plus"></i> Agregar</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title"><i class="ti ti-package"></i> Insumos cargados</div>
+    <div id="tabla-insumos"></div>
+  </div>
+</div>
+
+<!-- RECETAS -->
+<div class="sec" id="sec-recetas">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-plus"></i> Nueva receta</div>
+    <div class="frow" style="grid-template-columns:2fr 1fr auto">
+      <div class="fg"><label>Nombre</label><input type="text" id="r-nombre" placeholder="Ej: Alfajor de chocolate" /></div>
+      <div class="fg"><label>Rinde (unidades)</label><input type="number" id="r-rinde" placeholder="12" min="1" /></div>
+      <button class="btn btn-pri" onclick="crearReceta()"><i class="ti ti-plus"></i> Crear</button>
+    </div>
+  </div>
+  <div id="lista-recetas"><p class="empty">Todavía no hay recetas.</p></div>
+</div>
+
+<!-- PRECIOS -->
+<div class="sec" id="sec-precios">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-plus"></i> Nueva presentación</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.8rem;line-height:1.5">
+      Creá la presentación con su precio. Después abrila para definir de qué recetas está compuesta y el sistema calcula el costo y la ganancia exacta.
+    </p>
+    <div class="frow" style="grid-template-columns:2fr 1fr auto">
+      <div class="fg"><label>Nombre de la presentación</label><input type="text" id="pr-nombre" placeholder="Ej: Media docena DDL" /></div>
+      <div class="fg"><label>Precio de venta ($)</label><input type="number" id="pr-precio" placeholder="11000" min="0" step="1" /></div>
+      <button class="btn btn-pri" onclick="agregarPrecio()"><i class="ti ti-plus"></i> Crear</button>
+    </div>
+  </div>
+  <div id="tabla-precios-wrap"></div>
+</div>
+
+<!-- VENTAS -->
+<div class="sec" id="sec-ventas">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-bolt"></i> Registrar venta</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.8rem;line-height:1.5">
+      Elegí la presentación — el precio y la descripción se completan solos. Si querés registrar algo diferente usá la venta manual abajo.
+    </p>
+    <div class="frow" style="grid-template-columns:2fr 1fr 1fr auto">
+      <div class="fg"><label>Presentación</label><select id="vr-pres" onchange="seleccionarPrecio()"><option value="">— Elegí una presentación —</option></select></div>
+      <div class="fg"><label>Cliente</label><input type="text" id="vr-cliente" placeholder="Nombre del cliente" /></div>
+      <div class="fg"><label>Canal</label><select id="vr-canal"><option>Local / Mostrador</option><option>WhatsApp</option><option>Instagram</option><option>Mercado Libre</option><option>Revendedor</option><option>Evento / Feria</option><option>Otro</option></select></div>
+      <div class="fg"><label>Fecha</label><input type="text" id="vr-fecha" /></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <button class="btn btn-pri" style="width:100%" onclick="agregarVentaRapida()"><i class="ti ti-plus"></i> Agregar venta</button>
+    </div>
+    <div id="vr-preview" style="padding:8px 12px;font-size:13px;color:var(--textos);background:var(--crema3);border-radius:8px;border:.5px solid var(--borde);font-family:sans-serif;min-height:34px;margin-bottom:4px">Seleccioná una presentación para ver precio y ganancia.</div>
+  </div>
+
+  <div class="card">
+    <div class="card-title"><i class="ti ti-edit"></i> Venta manual</div>
+    <div class="frow" style="grid-template-columns:2fr 2fr 1fr 1fr 1fr auto">
+      <div class="fg"><label>Descripción</label><input type="text" id="v-desc" placeholder="Ej: Docena mixta" /></div>
+      <div class="fg"><label>Cliente</label><input type="text" id="v-cliente" placeholder="Nombre del cliente" /></div>
+      <div class="fg"><label>Receta (opcional)</label><select id="v-receta"><option value="">— Sin receta —</option></select></div>
+      <div class="fg"><label>Cantidad (unidades)</label><input type="number" id="v-cant" placeholder="0" min="1" oninput="calcVentaTotal()" /></div>
+      <div class="fg"><label>Precio total ($)</label><input type="number" id="v-precio" placeholder="0" min="0" step="1" oninput="calcVentaTotal()" /></div>
+      <button class="btn btn-pri" onclick="agregarVenta()"><i class="ti ti-plus"></i> Agregar</button>
+    </div>
+    <div class="frow" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="fg"><label>Canal</label><select id="v-canal"><option>Local / Mostrador</option><option>WhatsApp</option><option>Instagram</option><option>Mercado Libre</option><option>Revendedor</option><option>Evento / Feria</option><option>Otro</option></select></div>
+      <div class="fg"><label>Fecha</label><input type="text" id="v-fecha" /></div>
+      <div class="fg"><label>Ganancia estimada</label><div id="v-preview" style="padding:7px 10px;font-size:12px;color:var(--textos);background:var(--crema3);border-radius:8px;border:.5px solid var(--borde);font-family:sans-serif;min-height:34px">—</div></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title" style="justify-content:space-between">
+      <span><i class="ti ti-list"></i> Ventas registradas</span>
+      <button class="btn btn-d" onclick="borrarTodasVentas()" style="font-size:11px"><i class="ti ti-trash"></i> Borrar todas</button>
+    </div>
+    <div style="overflow-x:auto" id="tabla-ventas"></div>
+    <div style="display:flex;gap:8px;margin-top:.7rem;flex-wrap:wrap">
+      <div class="pl-block" style="flex:1;min-width:120px"><div class="lbl">Ingresos totales</div><div class="val" style="color:#3B6D11" id="tot-v">$0</div></div>
+      <div class="pl-block" style="flex:1;min-width:120px"><div class="lbl">Costo producción</div><div class="val" style="color:#A32D2D" id="tot-vc">$0</div></div>
+      <div class="pl-block" style="flex:1;min-width:120px"><div class="lbl">Ganancia bruta</div><div class="val" id="tot-vg">$0</div></div>
+      <div class="pl-block" style="flex:1;min-width:120px"><div class="lbl"><i class="ti ti-cookie"></i> Alfajores vendidos</div><div class="val" style="color:var(--marron2)" id="tot-unidades">0</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- GASTOS OPERATIVOS -->
+<div class="sec" id="sec-gastos">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-plus"></i> Registrar gasto operativo</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.7rem;line-height:1.5">Solo gastos que afectan la rentabilidad real: envíos, comisiones, packaging, publicidad, servicios. <strong>Las compras de insumos/stock van a la pestaña Inversiones.</strong></p>
+    <div class="frow" style="grid-template-columns:2fr 1fr 1fr auto">
+      <div class="fg"><label>Descripción</label><input type="text" id="g-desc" placeholder="Ej: Envío, comisión ML, packaging..." /></div>
+      <div class="fg"><label>Categoría</label>
+        <select id="g-cat">
+          <option>Packaging</option><option>Etiquetas</option>
+          <option>Envíos</option><option>Comisiones</option><option>Servicios (luz/gas)</option>
+          <option>Mano de obra</option><option>Marketing</option><option>Otros operativos</option>
+        </select>
+      </div>
+      <div class="fg"><label>Monto ($)</label><input type="number" id="g-monto" placeholder="0" min="0" step="1" /></div>
+      <button class="btn btn-pri" onclick="agregarGasto()"><i class="ti ti-plus"></i> Agregar</button>
+    </div>
+    <div class="frow" style="grid-template-columns:1fr 2fr">
+      <div class="fg"><label>Fecha</label><input type="text" id="g-fecha" /></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title"><i class="ti ti-list"></i> Gastos operativos</div>
+    <div style="overflow-x:auto" id="tabla-gastos"></div>
+    <div style="margin-top:.7rem"><div class="pl-block"><div class="lbl">Total gastos operativos</div><div class="val" style="color:#A32D2D" id="tot-g">$0</div></div></div>
+  </div>
+</div>
+
+<!-- INVERSIONES -->
+<div class="sec" id="sec-inversiones">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-plus"></i> Registrar inversión / stock / aporte</div>
+    <p style="font-size:12px;color:var(--textos);font-family:sans-serif;margin-bottom:.7rem;line-height:1.5">Equipamiento, herramientas, moldes, aportes familiares, y también <strong>compras de insumos/stock</strong> (tapas, chocolate, DDL, etc.). <strong>No afectan la ganancia operativa</strong> — el costo de producción ya está en las recetas.</p>
+    <div class="frow" style="grid-template-columns:2fr 1fr 1fr auto">
+      <div class="fg"><label>Descripción</label><input type="text" id="i-desc" placeholder="Ej: Stock DDL, batidora, moldes..." /></div>
+      <div class="fg"><label>Categoría</label>
+        <select id="i-cat">
+          <optgroup label="Stock / Insumos">
+            <option>Stock / Insumos</option>
+          </optgroup>
+          <optgroup label="Equipamiento">
+            <option>Equipamiento</option><option>Herramientas</option><option>Moldes</option>
+          </optgroup>
+          <optgroup label="Aporte familiar a Alma">
+            <option>Capital inicial</option><option>Aporte familiar</option>
+          </optgroup>
+          <option>Otros</option>
+        </select>
+      </div>
+      <div class="fg"><label>Monto ($)</label><input type="number" id="i-monto" placeholder="0" min="0" step="1" /></div>
+      <button class="btn btn-pri" onclick="agregarInversion()"><i class="ti ti-plus"></i> Registrar</button>
+    </div>
+    <div class="frow" style="grid-template-columns:1fr 2fr">
+      <div class="fg"><label>Fecha</label><input type="text" id="i-fecha" /></div>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title"><i class="ti ti-list"></i> Inversiones / stock / aportes registrados</div>
+    <div style="overflow-x:auto" id="tabla-inversiones"></div>
+    <div style="display:flex;gap:8px;margin-top:.7rem;flex-wrap:wrap">
+      <div class="pl-block" style="flex:1;background:#EEEDFE;border-color:#AFA9EC"><div class="lbl" style="color:#3C3489">Total capital invertido</div><div class="val" style="color:#3C3489" id="tot-inv">$0</div></div>
+      <div class="pl-block" style="flex:1;background:#E8F4FD;border-color:#90C8EC"><div class="lbl" style="color:#1A5F8A"><i class="ti ti-package"></i> Valor stock / insumos</div><div class="val" style="color:#1A5F8A" id="tot-stock">$0</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- HISTORIAL -->
+<div class="sec" id="sec-historial">
+  <div class="card">
+    <div class="card-title"><i class="ti ti-list"></i> Todos los movimientos</div>
+    <div style="overflow-x:auto" id="tabla-historial"></div>
+  </div>
+</div>
+
+</div><!-- /wrap -->
+
+<script>
+/* ===== CARGA Y MIGRACIÓN DE DATOS ===== */
+var db={ventas:[],gastos:[],recetas:[],insumos:[],inversiones:[],retiros:[],pedidos:[]};
+
+// Intentar cargar versión anterior y migrar
+var claves=['alma-tent-v2','alma-tent-v1'];
+var cargado=false;
+for(var ci=0;ci<claves.length;ci++){
+  try{
+    var raw=localStorage.getItem(claves[ci]);
+    if(raw){
+      var parsed=JSON.parse(raw);
+      db.ventas=parsed.ventas||[];
+      db.gastos=parsed.gastos||[];
+      db.recetas=parsed.recetas||[];
+      db.insumos=parsed.insumos||[];
+      db.inversiones=parsed.inversiones||[];
+      db.retiros=parsed.retiros||[];
+      cargado=true;
+      break;
+    }
+  }catch(e){}
+}
+
+// MIGRACIÓN: gastos con categoría de inversión o insumos pasan a inversiones[]
+var catInv=['Equipamiento','Herramientas','Moldes','Capital inicial','Aporte familiar'];
+var gastosAMover=[];
+db.gastos.forEach(function(g){
+  if(!g.tipo){
+    if(catInv.indexOf(g.cat)>=0){g.tipo='inversion';}
+    else if(g.cat==='Insumos'){g.tipo='stock';}
+    else{g.tipo='operativo';}
+  }
+  if(g.tipo==='inversion'||g.tipo==='stock'){gastosAMover.push(g);}
+});
+// Mover los clasificados como inversión/stock fuera de gastos[]
+gastosAMover.forEach(function(g){
+  db.inversiones.push({id:g.id||uid(),desc:g.desc,cat:g.cat==='Insumos'?'Stock / Insumos':g.cat,monto:g.monto,fecha:g.fecha});
+});
+db.gastos=db.gastos.filter(function(g){return g.tipo==='operativo';});
+
+function save(){
+  try{localStorage.setItem('alma-tent-v3',JSON.stringify(db));}catch(e){}
+  if(window._fbSave){
+    window._ignorarProximaSync=true;
+    window._fbSave({
+      ventas:db.ventas,gastos:db.gastos,recetas:db.recetas,
+      insumos:db.insumos,inversiones:db.inversiones,
+      precios:db.precios,retiros:db.retiros,pedidos:db.pedidos
+    });
+  }
+  var el=document.getElementById('sync-estado');
+  if(el){el.textContent='☁️ Guardando...';el.style.color='#8B4513';}
+}
+save(); // guardar migración
+
+function hoy(){var d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();}
+function fmt(n){return'$'+Math.round(n).toLocaleString('es-AR');}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
+
+function showTab(t){
+  var tabs=['resumen','caja','pedidos','insumos','recetas','precios','ventas','gastos','inversiones','historial'];
+  document.querySelectorAll('.tab').forEach(function(b,i){b.classList.toggle('active',tabs[i]===t);});
+  document.querySelectorAll('.sec').forEach(function(s){s.classList.remove('active');});
+  document.getElementById('sec-'+t).classList.add('active');
+  if(t==='resumen')renderResumen();
+  if(t==='caja'){renderCaja();calcSimulador();}
+  if(t==='pedidos'){renderPedidosSelect();renderPedidos();}
+  if(t==='insumos')renderInsumos();
+  if(t==='recetas')renderRecetas();
+  if(t==='precios'){renderPrecios();renderPreciosSelect();}
+  if(t==='ventas'){renderVSelectReceta();renderVentaSelect();renderVentas();}
+  if(t==='gastos')renderGastos();
+  if(t==='inversiones')renderInversiones();
+  if(t==='historial')renderHistorial();
+}
+
+/* ===== PEDIDOS ===== */
+function renderPedidosSelect(){
+  var sel=document.getElementById('ped-pres');if(!sel)return;
+  var lista=db.precios||[];
+  sel.innerHTML='<option value="">— Elegí una presentación —</option>'+lista.map(function(p){
+    var cant=cantidadPresentacion(p);
+    return'<option value="'+p.id+'">'+p.nombre+(cant?' ('+cant+' u.)':'')+' — '+fmt(p.precio)+'</option>';
+  }).join('');
+}
+
+function agregarPedido(){
+  var cliente=document.getElementById('ped-cliente').value.trim();
+  var pid=document.getElementById('ped-pres').value;
+  var canal=document.getElementById('ped-canal').value;
+  var fecha=document.getElementById('ped-fecha').value||hoy();
+  var entrega=document.getElementById('ped-entrega').value||'';
+  var nota=document.getElementById('ped-nota').value.trim();
+  if(!cliente||!pid){alert('Completá el nombre del cliente y la presentación.');return;}
+  var p=(db.precios||[]).find(function(x){return x.id===pid;});if(!p)return;
+  if(!db.pedidos)db.pedidos=[];
+  db.pedidos.push({
+    id:uid(),cliente:cliente,pid:pid,
+    nombre:p.nombre,precio:p.precio,
+    cant:cantidadPresentacion(p),
+    canal:canal,fecha:fecha,entrega:entrega,nota:nota,
+    estado:'pendiente'
+  });
+  save();renderPedidos();actualizarBadgePedidos();
+  document.getElementById('ped-cliente').value='';
+  document.getElementById('ped-pres').value='';
+  document.getElementById('ped-nota').value='';
+  document.getElementById('ped-entrega').value='';
+}
+
+function marcarPagado(id){
+  if(!db.pedidos)return;
+  var ped=db.pedidos.find(function(p){return p.id===id;});if(!ped)return;
+  if(!confirm('¿Marcar como pagado el pedido de '+ped.cliente+'? Pasará a Ventas automáticamente.'))return;
+  // Calcular costo desde la presentación
+  var pres=(db.precios||[]).find(function(x){return x.id===ped.pid;});
+  var costo=pres?costoPresentacion(pres)||0:0;
+  // Agregar a ventas
+  db.ventas.push({
+    desc:ped.nombre,cliente:ped.cliente,cant:ped.cant,
+    precio:ped.precio/ped.cant,canal:ped.canal,
+    fecha:hoy(),total:ped.precio,rid:'',costoTotal:costo
+  });
+  // Marcar pedido como cobrado
+  ped.estado='cobrado';ped.fechaCobro=hoy();
+  save();renderPedidos();renderVentas();renderResumen();actualizarBadgePedidos();
+}
+
+function cancelarPedido(id){
+  if(!confirm('¿Cancelar este pedido?'))return;
+  db.pedidos=(db.pedidos||[]).filter(function(p){return p.id!==id;});
+  save();renderPedidos();actualizarBadgePedidos();
+}
+
+function actualizarBadgePedidos(){
+  var pendientes=(db.pedidos||[]).filter(function(p){return p.estado==='pendiente';}).length;
+  var badge=document.getElementById('badge-pedidos');
+  if(!badge)return;
+  if(pendientes>0){badge.style.display='inline';badge.textContent=pendientes;}
+  else{badge.style.display='none';}
+}
+
+function renderPedidos(){
+  var pendientes=(db.pedidos||[]).filter(function(p){return p.estado==='pendiente';});
+  var cobrados=(db.pedidos||[]).filter(function(p){return p.estado==='cobrado';}).slice(-10).reverse();
+
+  var contP=document.getElementById('lista-pedidos-pendientes');
+  var contC=document.getElementById('lista-pedidos-cobrados');
+  if(!contP||!contC)return;
+
+  // Pendientes
+  if(!pendientes.length){
+    contP.innerHTML='<p class="empty">No hay pedidos pendientes. ¡Todo cobrado! 🎉</p>';
+  } else {
+    var html='<div style="display:grid;gap:8px">';
+    pendientes.forEach(function(ped){
+      var pres=(db.precios||[]).find(function(x){return x.id===ped.pid;});
+      var costo=pres?costoPresentacion(pres)||0:0;
+      var gan=ped.precio-costo;
+      html+='<div style="background:var(--crema);border:.5px solid var(--borde);border-radius:12px;padding:.85rem 1.1rem">';
+      html+='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">';
+      html+='<div>';
+      html+='<div style="font-size:14px;font-weight:700;color:var(--marron);font-family:sans-serif">'+ped.cliente+'</div>';
+      html+='<div style="font-size:13px;color:var(--textos);font-family:sans-serif;margin-top:3px">'+ped.nombre+' &nbsp;·&nbsp; <strong style="color:#3B6D11">'+fmt(ped.precio)+'</strong></div>';
+      html+='<div style="font-size:11px;color:var(--textos);font-family:sans-serif;margin-top:2px">';
+      html+=ped.canal+' &nbsp;·&nbsp; Pedido: '+ped.fecha;
+      if(ped.entrega)html+=' &nbsp;·&nbsp; 📅 Entrega: <strong>'+ped.entrega+'</strong>';
+      if(ped.nota)html+=' &nbsp;·&nbsp; 📝 '+ped.nota;
+      if(costo>0)html+=' &nbsp;·&nbsp; Ganancia estimada: <strong style="color:#3B6D11">'+fmt(gan)+'</strong>';
+      html+='</div></div>';
+      html+='<div style="display:flex;gap:7px;flex-shrink:0">';
+      html+='<button class="btn" style="background:#3B6D11;color:#fff;border-color:#3B6D11;font-size:12px" onclick="marcarPagado(\''+ped.id+'\')"><i class="ti ti-check"></i> Pagado</button>';
+      html+='<button class="btn btn-d" onclick="cancelarPedido(\''+ped.id+'\')" style="font-size:12px"><i class="ti ti-x"></i> Cancelar</button>';
+      html+='</div></div></div>';
+    });
+    html+='</div>';
+    contP.innerHTML=html;
+  }
+
+  // Cobrados
+  if(!cobrados.length){
+    contC.innerHTML='<p class="empty" style="font-size:12px">Sin pedidos cobrados todavía.</p>';
+  } else {
+    var rows='';
+    cobrados.forEach(function(ped){
+      rows+='<tr><td>'+ped.fechaCobro+'</td><td style="font-weight:600;color:var(--marron)">'+ped.cliente+'</td><td>'+ped.nombre+'</td><td>'+ped.canal+'</td><td style="color:#3B6D11;font-weight:600">'+fmt(ped.precio)+'</td></tr>';
+    });
+    contC.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Cobrado</th><th>Cliente</th><th>Presentación</th><th>Canal</th><th>Monto</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  }
+}
+
+/* ===== INSUMOS ===== */
+function agregarInsumo(){
+  var n=document.getElementById('ins-nombre').value.trim();
+  var c=parseFloat(document.getElementById('ins-cant').value)||0;
+  var u=document.getElementById('ins-unidad').value;
+  var p=parseFloat(document.getElementById('ins-precio').value)||0;
+  if(!n||c<=0||p<=0){alert('Completá todos los campos.');return;}
+  db.insumos.push({id:uid(),nombre:n,cantPaquete:c,unidad:u,precioPaquete:p});
+  save();renderInsumos();
+  document.getElementById('ins-nombre').value='';
+  document.getElementById('ins-cant').value='';
+  document.getElementById('ins-precio').value='';
+}
+function elimInsumo(iid){
+  if(!confirm('¿Eliminar este insumo?'))return;
+  db.insumos=db.insumos.filter(function(i){return i.id!==iid;});
+  db.recetas.forEach(function(r){r.ingredientes=r.ingredientes.filter(function(ing){return ing.insumoId!==iid;});});
+  save();renderInsumos();renderRecetas();
+}
+function editInsumo(iid){
+  var ins=db.insumos.find(function(i){return i.id===iid;});if(!ins)return;
+  var np=parseFloat(prompt('Nuevo precio del paquete de '+ins.nombre+':',ins.precioPaquete));
+  if(isNaN(np)||np<=0)return;
+  ins.precioPaquete=np;save();renderInsumos();renderRecetas();
+}
+function renderInsumos(){
+  var cont=document.getElementById('tabla-insumos');
+  if(!db.insumos.length){cont.innerHTML='<p class="empty">No hay insumos cargados.</p>';return;}
+  var rows='';
+  db.insumos.forEach(function(ins){
+    rows+='<tr><td style="font-weight:600;color:var(--marron)">'+ins.nombre+'</td>';
+    rows+='<td>'+ins.cantPaquete+' '+ins.unidad+'</td>';
+    rows+='<td style="color:#3B6D11;font-weight:600">'+fmt(ins.precioPaquete)+'</td>';
+    rows+='<td>'+fmt(ins.precioPaquete/ins.cantPaquete)+'/'+ins.unidad+'</td>';
+    rows+='<td><button class="btn btn-b" style="margin-right:4px" onclick="editInsumo(\''+ins.id+'\')"><i class="ti ti-edit"></i> Precio</button>';
+    rows+='<button class="btn btn-d" onclick="elimInsumo(\''+ins.id+'\')"><i class="ti ti-trash"></i></button></td></tr>';
+  });
+  cont.innerHTML='<table><thead><tr><th>Insumo</th><th>Cantidad paquete</th><th>Precio paquete</th><th>Precio por unidad</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+
+/* ===== RECETAS ===== */
+function costoReceta(rec){
+  return rec.ingredientes.reduce(function(a,ing){
+    var ins=db.insumos.find(function(i){return i.id===ing.insumoId;});
+    return ins?a+(ing.cantidad/ins.cantPaquete)*ins.precioPaquete:a;
+  },0);
+}
+function costoUnitario(rec){return rec.rinde>0?costoReceta(rec)/rec.rinde:0;}
+function crearReceta(){
+  var n=document.getElementById('r-nombre').value.trim();
+  var r=parseInt(document.getElementById('r-rinde').value)||0;
+  if(!n||r<1){alert('Completá nombre y cantidad que rinde.');return;}
+  db.recetas.push({id:uid(),nombre:n,rinde:r,ingredientes:[],precioVenta:0});
+  save();renderRecetas();
+  document.getElementById('r-nombre').value='';document.getElementById('r-rinde').value='';
+}
+function elimReceta(rid){
+  if(!confirm('¿Eliminar esta receta?'))return;
+  db.recetas=db.recetas.filter(function(r){return r.id!==rid;});
+  if(openReceta===rid)openReceta=null;
+  save();renderRecetas();renderResumen();
+}
+function agregarIngrediente(rid){
+  var iid=document.getElementById('ing-ins-'+rid).value;
+  var c=parseFloat(document.getElementById('ing-cant-'+rid).value)||0;
+  if(!iid||c<=0){alert('Elegí un insumo e ingresá la cantidad.');return;}
+  var rec=db.recetas.find(function(r){return r.id===rid;});if(!rec)return;
+  if(rec.ingredientes.find(function(i){return i.insumoId===iid;})){alert('Ese insumo ya está en la receta.');return;}
+  rec.ingredientes.push({id:uid(),insumoId:iid,cantidad:c});
+  save();renderRecetas();renderResumen();
+  document.getElementById('ing-cant-'+rid).value='';
+}
+function elimIngrediente(rid,iid){
+  var rec=db.recetas.find(function(r){return r.id===rid;});if(!rec)return;
+  rec.ingredientes=rec.ingredientes.filter(function(i){return i.id!==iid;});
+  save();renderRecetas();renderResumen();
+}
+function setPrecioVenta(rid){
+  var rec=db.recetas.find(function(r){return r.id===rid;});if(!rec)return;
+  rec.precioVenta=parseFloat(document.getElementById('pv-'+rid).value)||0;
+  save();renderRecetas();
+}
+var openReceta=null;
+function toggleReceta(rid){openReceta=(openReceta===rid)?null:rid;renderRecetas();}
+function renderRecetas(){
+  var cont=document.getElementById('lista-recetas');
+  if(!db.recetas.length){cont.innerHTML='<p class="empty">Todavía no hay recetas.</p>';return;}
+  var sinIns=db.insumos.length===0;
+  var html=sinIns?'<div style="background:#FAEEDA;border:.5px solid #BA7517;border-radius:12px;padding:.75rem 1rem;margin-bottom:1rem;font-size:13px;color:#633806;font-family:sans-serif"><i class="ti ti-alert-triangle"></i> Primero cargá insumos en la pestaña <strong>Insumos</strong>.</div>':'';
+  db.recetas.forEach(function(rec){
+    var ct=costoReceta(rec),cu=costoUnitario(rec);
+    var ganU=rec.precioVenta>0?rec.precioVenta-cu:null;
+    var margen=ganU!==null?(ganU/rec.precioVenta)*100:0;
+    var isOpen=openReceta===rec.id;
+    var cp=rec.precioVenta>0?Math.min(100,(cu/rec.precioVenta)*100):0;
+    var extra=ganU!==null?' &nbsp;·&nbsp; Ganancia: <strong style="color:#3B6D11">'+fmt(ganU)+'/u</strong>':'';
+    html+='<div class="card"><div class="rec-header" onclick="toggleReceta(\''+rec.id+'\')">';
+    html+='<div><div style="font-size:14px;font-weight:700;color:var(--marron);font-family:sans-serif">'+rec.nombre+'</div>';
+    html+='<div style="font-size:12px;color:var(--textos);margin-top:2px;font-family:sans-serif">Rinde <strong>'+rec.rinde+'</strong> u. &nbsp;·&nbsp; Costo receta: <strong>'+fmt(ct)+'</strong> &nbsp;·&nbsp; Por unidad: <strong style="color:var(--marron2)">'+fmt(cu)+'</strong>'+extra+'</div></div>';
+    html+='<div class="rec-actions"><button class="btn btn-d" onclick="event.stopPropagation();elimReceta(\''+rec.id+'\')"><i class="ti ti-trash"></i> Eliminar</button>';
+    html+='<i class="ti '+(isOpen?'ti-chevron-up':'ti-chevron-down')+'" style="color:var(--rosa);font-size:17px"></i></div></div>';
+    if(isOpen){
+      html+='<div style="margin-top:1rem;border-top:.5px solid var(--borde);padding-top:1rem">';
+      if(rec.precioVenta>0){
+        html+='<div style="background:var(--crema3);border-radius:10px;padding:.7rem 1rem;margin-bottom:.75rem;border:.5px solid var(--borde)">';
+        html+='<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--textos);margin-bottom:4px;font-family:sans-serif"><span>Costo: <strong style="color:#A32D2D">'+fmt(cu)+'/u</strong></span><span>Precio venta: <strong style="color:var(--marron)">'+fmt(rec.precioVenta)+'/u</strong></span></div>';
+        html+='<div class="margen-bar-wrap"><div class="margen-bar" style="width:'+cp.toFixed(1)+'%;background:#A32D2D"></div></div>';
+        html+='<div style="font-size:12px;color:var(--textos);font-family:sans-serif">Costo = <strong>'+cp.toFixed(1)+'%</strong> del precio — Ganás <strong style="color:#3B6D11;font-size:13px">'+fmt(ganU)+'</strong>/u (margen <strong>'+margen.toFixed(1)+'%</strong>)</div></div>';
+      }
+      html+='<div class="card-title"><i class="ti ti-tools-kitchen-2"></i> Ingredientes</div>';
+      if(rec.ingredientes.length){
+        html+='<div style="overflow-x:auto;margin-bottom:.75rem"><table><thead><tr><th>Insumo</th><th>Cant. usada</th><th>Precio paquete</th><th>Costo en receta</th><th></th></tr></thead><tbody>';
+        rec.ingredientes.forEach(function(ing){
+          var ins=db.insumos.find(function(i){return i.id===ing.insumoId;});
+          if(!ins){html+='<tr><td colspan="5" style="color:#A32D2D">Insumo eliminado</td></tr>';return;}
+          var ci=(ing.cantidad/ins.cantPaquete)*ins.precioPaquete;
+          html+='<tr><td style="font-weight:600;color:var(--marron)">'+ins.nombre+'</td><td>'+ing.cantidad+' '+ins.unidad+'</td><td>'+fmt(ins.precioPaquete)+'/'+ins.cantPaquete+ins.unidad+'</td><td style="color:#A32D2D;font-weight:600">'+fmt(ci)+'</td>';
+          html+='<td><button class="btn btn-d" onclick="elimIngrediente(\''+rec.id+'\',\''+ing.id+'\')"><i class="ti ti-trash"></i></button></td></tr>';
+        });
+        html+='</tbody></table></div>';
+      } else html+='<p style="font-size:12px;color:var(--rosa);font-style:italic;margin-bottom:.75rem;font-family:sans-serif">Sin ingredientes todavía.</p>';
+      if(!sinIns){
+        html+='<div style="background:var(--crema3);border-radius:10px;padding:.7rem 1rem;border:.5px solid var(--borde);margin-bottom:.75rem">';
+        html+='<div class="card-title" style="margin-bottom:.5rem"><i class="ti ti-plus"></i> Agregar ingrediente</div>';
+        html+='<div class="frow" style="grid-template-columns:2fr 1fr auto">';
+        html+='<div class="fg"><label>Insumo</label><select id="ing-ins-'+rec.id+'"><option value="">— Elegí un insumo —</option>';
+        db.insumos.forEach(function(ins){html+='<option value="'+ins.id+'">'+ins.nombre+' ('+ins.cantPaquete+ins.unidad+' = '+fmt(ins.precioPaquete)+')</option>';});
+        html+='</select></div>';
+        html+='<div class="fg"><label>Cantidad a usar</label><input type="number" id="ing-cant-'+rec.id+'" placeholder="250" min="0" step="any" /></div>';
+        html+='<button class="btn btn-s" style="align-self:end" onclick="agregarIngrediente(\''+rec.id+'\')"><i class="ti ti-plus"></i> Agregar</button></div>';
+        html+='<div id="ing-hint-'+rec.id+'" style="font-size:11px;color:var(--textos);font-family:sans-serif;margin-top:3px"></div></div>';
+      }
+      html+='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:.5rem">';
+      html+='<label style="font-size:12px;color:var(--textos);white-space:nowrap;font-family:sans-serif">Precio de venta por unidad ($):</label>';
+      html+='<input type="number" id="pv-'+rec.id+'" value="'+(rec.precioVenta||'')+'" placeholder="0" min="0" step="1" style="width:120px" />';
+      html+='<button class="btn btn-b" onclick="setPrecioVenta(\''+rec.id+'\')"><i class="ti ti-check"></i> Guardar</button></div>';
+
+      // PRESENTACIONES
+      html+='<div style="margin-top:1rem;border-top:.5px dashed var(--borde);padding-top:1rem">';
+      html+='<div class="card-title"><i class="ti ti-tag"></i> Presentaciones para venta rápida</div>';
+      html+='<p style="font-size:11px;color:var(--textos);font-family:sans-serif;margin-bottom:.6rem">Definí los paquetes que vendés (media docena, docena, etc.) con su precio. Aparecerán como atajos al registrar ventas.</p>';
+      if(rec.presentaciones&&rec.presentaciones.length){
+        html+='<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:.75rem">';
+        rec.presentaciones.forEach(function(p){
+          var cu2=costoUnitario(rec);
+          var gan2=p.precio-(cu2*p.cantidad);
+          html+='<div style="background:var(--crema3);border:.5px solid var(--borde);border-radius:10px;padding:.5rem .9rem;font-family:sans-serif;font-size:12px;min-width:160px">';
+          html+='<div style="font-weight:700;color:var(--marron)">'+p.nombre+'</div>';
+          html+='<div style="color:var(--textos);margin-top:1px">'+p.cantidad+' u. &nbsp;·&nbsp; <strong style="color:#3B6D11">'+fmt(p.precio)+'</strong></div>';
+          html+='<div style="color:'+(gan2>=0?'#3B6D11':'#A32D2D')+';font-size:11px;margin-top:1px">Ganancia: '+fmt(gan2)+'</div>';
+          html+='<button class="btn btn-d" style="margin-top:5px;font-size:11px" onclick="elimPresentacion(\''+rec.id+'\',\''+p.id+'\')"><i class="ti ti-trash"></i> Quitar</button>';
+          html+='</div>';
+        });
+        html+='</div>';
+      } else {
+        html+='<p style="font-size:12px;color:var(--rosa);font-style:italic;margin-bottom:.6rem;font-family:sans-serif">Sin presentaciones todavía.</p>';
+      }
+      html+='<div class="frow" style="grid-template-columns:2fr 1fr 1fr auto">';
+      html+='<div class="fg"><label>Nombre de la presentación</label><input type="text" id="pres-nombre-'+rec.id+'" placeholder="Ej: Media docena clásicos" /></div>';
+      html+='<div class="fg"><label>Cantidad (unidades)</label><input type="number" id="pres-cant-'+rec.id+'" placeholder="6" min="1" /></div>';
+      html+='<div class="fg"><label>Precio de venta ($)</label><input type="number" id="pres-precio-'+rec.id+'" placeholder="0" min="0" step="1" /></div>';
+      html+='<button class="btn btn-s" style="align-self:end" onclick="agregarPresentacion(\''+rec.id+'\')"><i class="ti ti-plus"></i> Agregar</button>';
+      html+='</div>';
+      html+='</div>';
+
+      html+='</div>';
+    }
+    html+='</div>';
+  });
+  cont.innerHTML=html;
+  db.recetas.forEach(function(rec){
+    var sel=document.getElementById('ing-ins-'+rec.id);
+    if(!sel)return;
+    sel.onchange=function(){
+      var iid=this.value;
+      var hint=document.getElementById('ing-hint-'+rec.id);if(!hint)return;
+      if(!iid){hint.innerHTML='';return;}
+      var ins=db.insumos.find(function(i){return i.id===iid;});
+      if(ins)hint.innerHTML='Unidad: <strong>'+ins.unidad+'</strong> &nbsp;·&nbsp; Costo por '+ins.unidad+': <strong style="color:var(--marron2)">'+fmt(ins.precioPaquete/ins.cantPaquete)+'</strong>';
+    };
+  });
+}
+
+/* ===== PRECIOS CON COMPOSICIÓN ===== */
+
+// Calcula el costo total de una presentación según su composición
+function costoPresentacion(p){
+  if(!p.composicion||!p.composicion.length)return null;
+  var total=0;var alguno=false;
+  p.composicion.forEach(function(c){
+    var rec=db.recetas.find(function(r){return r.id===c.rid;});
+    if(rec){total+=costoUnitario(rec)*c.cantidad;alguno=true;}
+  });
+  return alguno?total:null;
+}
+
+// Cantidad total de unidades de una presentación
+function cantidadPresentacion(p){
+  if(!p.composicion||!p.composicion.length)return p.cantidad||0;
+  return p.composicion.reduce(function(a,c){return a+c.cantidad;},0);
+}
+
+var openPrecio=null;
+function togglePrecio(pid){openPrecio=(openPrecio===pid)?null:pid;renderPrecios();}
+
+function agregarPrecio(){
+  var nombre=document.getElementById('pr-nombre').value.trim();
+  var precio=parseFloat(document.getElementById('pr-precio').value)||0;
+  if(!nombre||precio<=0){alert('Completá nombre y precio.');return;}
+  if(!db.precios)db.precios=[];
+  db.precios.push({id:uid(),nombre:nombre,precio:precio,cantidad:0,composicion:[]});
+  save();renderPrecios();renderVentaSelect();
+  document.getElementById('pr-nombre').value='';
+  document.getElementById('pr-precio').value='';
+}
+
+function editarPrecio(pid){
+  var p=(db.precios||[]).find(function(x){return x.id===pid;});if(!p)return;
+  var np=parseFloat(prompt('Nuevo precio para "'+p.nombre+'":',p.precio));
+  if(isNaN(np)||np<=0)return;
+  p.precio=np;save();renderPrecios();renderVentaSelect();
+}
+
+function elimPrecio(pid){
+  if(!confirm('¿Eliminar esta presentación?'))return;
+  db.precios=(db.precios||[]).filter(function(x){return x.id!==pid;});
+  openPrecio=null;save();renderPrecios();renderVentaSelect();
+}
+
+function agregarComposicion(pid){
+  var rid=document.getElementById('comp-rec-'+pid).value;
+  var cant=parseInt(document.getElementById('comp-cant-'+pid).value)||0;
+  if(!rid||cant<=0){alert('Elegí una receta e ingresá la cantidad.');return;}
+  var p=(db.precios||[]).find(function(x){return x.id===pid;});if(!p)return;
+  if(!p.composicion)p.composicion=[];
+  if(p.composicion.find(function(c){return c.rid===rid;})){alert('Esa receta ya está en la composición.');return;}
+  p.composicion.push({rid:rid,cantidad:cant});
+  p.cantidad=cantidadPresentacion(p);
+  save();renderPrecios();renderVentaSelect();
+  document.getElementById('comp-cant-'+pid).value='';
+}
+
+function elimComposicion(pid,rid){
+  var p=(db.precios||[]).find(function(x){return x.id===pid;});if(!p)return;
+  p.composicion=(p.composicion||[]).filter(function(c){return c.rid!==rid;});
+  p.cantidad=cantidadPresentacion(p);
+  save();renderPrecios();renderVentaSelect();
+}
+
+function renderPrecios(){
+  var wrap=document.getElementById('tabla-precios-wrap');
+  if(!wrap)return;
+  var lista=db.precios||[];
+  if(!lista.length){wrap.innerHTML='<p class="empty">Todavía no hay presentaciones. Creá la primera arriba.</p>';return;}
+  var html='';
+  lista.forEach(function(p){
+    var costo=costoPresentacion(p);
+    var cant=cantidadPresentacion(p);
+    var gan=costo!==null?p.precio-costo:null;
+    var margen=gan!==null&&p.precio>0?(gan/p.precio*100):null;
+    var isOpen=openPrecio===p.id;
+    var tieneComp=p.composicion&&p.composicion.length>0;
+
+    html+='<div class="card">';
+
+    // Cabecera clickeable
+    html+='<div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;gap:12px" onclick="togglePrecio(\''+p.id+'\')">';
+    html+='<div style="flex:1;min-width:0">';
+    html+='<div style="font-size:15px;font-weight:700;color:var(--marron);font-family:sans-serif">'+p.nombre+'</div>';
+    html+='<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:4px">';
+    html+='<span style="font-size:20px;font-weight:700;color:#3B6D11;font-family:sans-serif">'+fmt(p.precio)+'</span>';
+    if(cant>0)html+='<span style="font-size:12px;color:var(--textos);font-family:sans-serif">'+cant+' unidades</span>';
+    if(costo!==null){
+      html+='<span style="font-size:12px;color:#A32D2D;font-family:sans-serif">Costo: <strong>'+fmt(costo)+'</strong></span>';
+      html+='<span style="font-size:13px;font-weight:700;font-family:sans-serif;color:'+(gan>=0?'#3B6D11':'#A32D2D')+'">Ganancia: '+fmt(gan)+(margen!==null?' ('+margen.toFixed(1)+'%)':'')+'</span>';
+    } else {
+      html+='<span style="font-size:12px;color:var(--rosa);font-style:italic;font-family:sans-serif">Definí la composición para ver ganancia</span>';
+    }
+    html+='</div>';
+    // Barra de costo vs precio
+    if(costo!==null&&p.precio>0){
+      var bw=Math.min(100,costo/p.precio*100);
+      html+='<div class="margen-bar-wrap" style="margin-top:6px;max-width:300px"><div class="margen-bar" style="width:'+bw.toFixed(1)+'%;background:#A32D2D"></div></div>';
+      html+='<div style="font-size:10px;color:var(--textos);font-family:sans-serif">Costo = '+bw.toFixed(1)+'% del precio de venta</div>';
+    }
+    html+='</div>';
+    html+='<div style="display:flex;align-items:center;gap:7px;flex-shrink:0">';
+    html+='<button class="btn btn-b" style="font-size:11px" onclick="event.stopPropagation();editarPrecio(\''+p.id+'\')"><i class="ti ti-edit"></i> Precio</button>';
+    html+='<button class="btn btn-d" onclick="event.stopPropagation();elimPrecio(\''+p.id+'\')"><i class="ti ti-trash"></i></button>';
+    html+='<i class="ti '+(isOpen?'ti-chevron-up':'ti-chevron-down')+'" style="color:var(--rosa);font-size:17px"></i>';
+    html+='</div></div>';
+
+    if(isOpen){
+      html+='<div style="margin-top:1rem;border-top:.5px solid var(--borde);padding-top:1rem">';
+      html+='<div class="card-title"><i class="ti ti-git-fork"></i> Composición — qué recetas lleva esta presentación</div>';
+
+      // Tabla de composición actual
+      if(tieneComp){
+        html+='<div style="overflow-x:auto;margin-bottom:.75rem"><table>';
+        html+='<thead><tr><th>Receta</th><th>Cantidad (u.)</th><th>Costo</th><th></th></tr></thead><tbody>';
+        p.composicion.forEach(function(c){
+          var rec=db.recetas.find(function(r){return r.id===c.rid;});
+          if(!rec){html+='<tr><td colspan="4" style="color:#A32D2D">Receta eliminada</td></tr>';return;}
+          var cu=costoUnitario(rec);
+          var costoC=cu*c.cantidad;
+          html+='<tr>';
+          html+='<td style="font-weight:600;color:var(--marron)">'+rec.nombre+'</td>';
+          html+='<td>'+c.cantidad+' u.</td>';
+          html+='<td style="color:#A32D2D;font-weight:600">'+fmt(costoC)+'</td>';
+          html+='<td><button class="btn btn-d" onclick="elimComposicion(\''+p.id+'\',\''+c.rid+'\')"><i class="ti ti-trash"></i></button></td>';
+          html+='</tr>';
+        });
+        html+='</tbody></table></div>';
+      } else {
+        html+='<p style="font-size:12px;color:var(--rosa);font-style:italic;margin-bottom:.75rem;font-family:sans-serif">Sin composición todavía — agregá las recetas que la componen.</p>';
+      }
+
+      // Formulario para agregar
+      if(db.recetas.length){
+        html+='<div style="background:var(--crema3);border-radius:10px;padding:.7rem 1rem;border:.5px solid var(--borde)">';
+        html+='<div class="frow" style="grid-template-columns:2fr 1fr auto">';
+        html+='<div class="fg"><label>Receta</label><select id="comp-rec-'+p.id+'">';
+        html+='<option value="">— Elegí receta —</option>';
+        db.recetas.forEach(function(r){
+          var ya=p.composicion&&p.composicion.find(function(c){return c.rid===r.id;});
+          if(!ya)html+='<option value="'+r.id+'">'+r.nombre+' (costo: '+fmt(costoUnitario(r))+'/u)</option>';
+        });
+        html+='</select></div>';
+        html+='<div class="fg"><label>Cantidad de unidades</label><input type="number" id="comp-cant-'+p.id+'" placeholder="6" min="1" /></div>';
+        html+='<button class="btn btn-s" style="align-self:end" onclick="agregarComposicion(\''+p.id+'\')"><i class="ti ti-plus"></i> Agregar</button>';
+        html+='</div></div>';
+      } else {
+        html+='<p style="font-size:12px;color:var(--rosa);font-family:sans-serif;font-style:italic">Primero creá recetas en la pestaña Recetas.</p>';
+      }
+      html+='</div>';
+    }
+    html+='</div>';
+  });
+  wrap.innerHTML=html;
+}
+
+function renderPreciosSelect(){
+  // ya no se usa pr-receta, función vacía por compatibilidad
+}
+
+/* ===== VENTA RÁPIDA ===== */
+function renderVentaSelect(){
+  var sel=document.getElementById('vr-pres');if(!sel)return;
+  var lista=db.precios||[];
+  sel.innerHTML='<option value="">— Elegí una presentación —</option>'+lista.map(function(p){
+    var cant=cantidadPresentacion(p);
+    return'<option value="'+p.id+'">'+p.nombre+(cant?' ('+cant+' u.)':'')+' — '+fmt(p.precio)+'</option>';
+  }).join('');
+}
+
+function seleccionarPrecio(){
+  var pid=document.getElementById('vr-pres').value;
+  var prev=document.getElementById('vr-preview');
+  if(!pid){prev.innerHTML='Seleccioná una presentación para ver precio y ganancia.';return;}
+  var p=(db.precios||[]).find(function(x){return x.id===pid;});if(!p)return;
+  var costo=costoPresentacion(p);
+  var cant=cantidadPresentacion(p);
+  var gan=costo!==null?p.precio-costo:null;
+  var margen=gan!==null&&p.precio>0?(gan/p.precio*100):null;
+
+  var html='<div style="font-family:sans-serif">';
+  html+='<div style="font-size:14px;font-weight:700;color:var(--marron);margin-bottom:6px">'+p.nombre+(cant?' · '+cant+' unidades':'')+'</div>';
+  html+='<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center">';
+  html+='<div><div style="font-size:11px;color:var(--textos)">Precio de venta</div><div style="font-size:20px;font-weight:700;color:#3B6D11">'+fmt(p.precio)+'</div></div>';
+  if(costo!==null){
+    html+='<div><div style="font-size:11px;color:var(--textos)">Costo producción</div><div style="font-size:20px;font-weight:700;color:#A32D2D">'+fmt(costo)+'</div></div>';
+    html+='<div><div style="font-size:11px;color:var(--textos)">Ganás</div><div style="font-size:20px;font-weight:700;color:'+(gan>=0?'#3B6D11':'#A32D2D')+'">'+fmt(gan)+'</div></div>';
+    if(margen!==null)html+='<div><div style="font-size:11px;color:var(--textos)">Margen</div><div style="font-size:20px;font-weight:700;color:'+(margen>=0?'#3B6D11':'#A32D2D')+'">'+margen.toFixed(1)+'%</div></div>';
+    // Desglose por receta
+    if(p.composicion&&p.composicion.length>1){
+      html+='</div><div style="margin-top:8px;font-size:11px;color:var(--textos)">';
+      html+='Composición: ';
+      p.composicion.forEach(function(c,i){
+        var rec=db.recetas.find(function(r){return r.id===c.rid;});
+        if(rec)html+=(i>0?' + ':'')+c.cantidad+' '+rec.nombre+' ('+fmt(costoUnitario(rec)*c.cantidad)+')';
+      });
+    }
+  } else {
+    html+='<div style="font-size:13px;color:var(--rosa);font-style:italic">Esta presentación no tiene composición definida — andá a Precios para configurarla.</div>';
+  }
+  html+='</div></div>';
+  prev.innerHTML=html;
+}
+
+function agregarVentaRapida(){
+  var pid=document.getElementById('vr-pres').value;
+  var canal=document.getElementById('vr-canal').value;
+  var fecha=document.getElementById('vr-fecha').value||hoy();
+  var cliente=document.getElementById('vr-cliente').value.trim();
+  if(!pid){alert('Elegí una presentación.');return;}
+  var p=(db.precios||[]).find(function(x){return x.id===pid;});if(!p)return;
+  var costo=costoPresentacion(p)||0;
+  var cant=cantidadPresentacion(p)||1;
+  db.ventas.push({desc:p.nombre,cliente:cliente,cant:cant,precio:p.precio/cant,canal:canal,fecha:fecha,total:p.precio,rid:'',costoTotal:costo});
+  save();renderVentas();renderResumen();
+  document.getElementById('vr-pres').value='';
+  document.getElementById('vr-cliente').value='';
+  document.getElementById('vr-preview').innerHTML='Seleccioná una presentación para ver precio y ganancia.';
+}
+
+/* ===== VENTAS ===== */
+function calcVentaTotal(){
+  var cant=parseFloat(document.getElementById('v-cant').value)||0;
+  var precio=parseFloat(document.getElementById('v-precio').value)||0;
+  var rid=document.getElementById('v-receta').value;
+  var prev=document.getElementById('v-preview');
+  if(!rid||!cant){prev.textContent='—';return;}
+  var rec=db.recetas.find(function(r){return r.id===rid;});if(!rec){prev.textContent='—';return;}
+  var cu=costoUnitario(rec);
+  var ct=cu*cant;
+  var gan=precio>0?(precio-cu)*cant:null;
+  prev.innerHTML='Costo: <strong style="color:#A32D2D">'+fmt(ct)+'</strong>'+(gan!==null?' &rarr; Ganás: <strong style="color:#3B6D11">'+fmt(gan)+'</strong>':'');
+}
+function renderVSelectReceta(){
+  var sel=document.getElementById('v-receta');if(!sel)return;
+  var cur=sel.value;
+  sel.innerHTML='<option value="">— Sin receta —</option>'+db.recetas.map(function(r){return'<option value="'+r.id+'">'+r.nombre+'</option>';}).join('');
+  sel.value=cur;sel.onchange=calcVentaTotal;
+}
+function agregarVenta(){
+  var desc=document.getElementById('v-desc').value.trim();
+  var cliente=document.getElementById('v-cliente').value.trim();
+  var cant=parseFloat(document.getElementById('v-cant').value)||0;
+  var precio=parseFloat(document.getElementById('v-precio').value)||0;
+  var canal=document.getElementById('v-canal').value;
+  var fecha=document.getElementById('v-fecha').value||hoy();
+  var rid=document.getElementById('v-receta').value;
+  if(!desc||cant<=0||precio<=0){alert('Completá descripción, cantidad y precio.');return;}
+  var cu=0;if(rid){var rr=db.recetas.find(function(r){return r.id===rid;});if(rr)cu=costoUnitario(rr);}
+  db.ventas.push({desc:desc,cliente:cliente,cant:cant,precio:precio,canal:canal,fecha:fecha,total:cant*precio,rid:rid,costoTotal:cu*cant});
+  save();renderVentas();renderResumen();
+  document.getElementById('v-desc').value='';document.getElementById('v-cliente').value='';
+  document.getElementById('v-cant').value='';document.getElementById('v-precio').value='';
+  document.getElementById('v-preview').textContent='—';
+}
+function elimVenta(i){if(!confirm('¿Eliminar esta venta?'))return;db.ventas.splice(i,1);save();renderVentas();renderResumen();}
+function borrarTodasVentas(){
+  if(!db.ventas.length){alert('No hay ventas para borrar.');return;}
+  if(!confirm('¿Borrar TODAS las ventas? Esta acción no se puede deshacer.'))return;
+  if(!confirm('Segunda confirmación: ¿estás segura? Se borrarán '+db.ventas.length+' ventas.'))return;
+  db.ventas=[];save();renderVentas();renderResumen();
+}
+function renderVentas(){
+  var cont=document.getElementById('tabla-ventas');
+  if(!db.ventas.length){
+    cont.innerHTML='<p class="empty">Sin ventas todavía.</p>';
+    ['tot-v','tot-vc','tot-vg'].forEach(function(id){document.getElementById(id).textContent='$0';});
+    document.getElementById('tot-unidades').textContent='0';
+    return;
+  }
+  var tv=0,tc=0,tu=0,rows='';
+  db.ventas.forEach(function(v,i){
+    tv+=v.total;tc+=v.costoTotal||0;tu+=v.cant||0;
+    var g=v.total-(v.costoTotal||0);
+    rows+='<tr><td>'+v.fecha+'</td><td>'+(v.cliente||'—')+'</td><td>'+v.desc+'</td><td>'+v.canal+'</td><td>'+v.cant+'</td><td>'+fmt(v.precio)+'</td>';
+    rows+='<td style="color:#3B6D11;font-weight:600">'+fmt(v.total)+'</td>';
+    rows+='<td style="color:#A32D2D">'+(v.costoTotal?fmt(v.costoTotal):'—')+'</td>';
+    rows+='<td style="color:'+(g>0?'#3B6D11':'#A32D2D')+';font-weight:700">'+(v.costoTotal?fmt(g):'—')+'</td>';
+    rows+='<td><button class="btn btn-d" onclick="elimVenta('+i+')"><i class="ti ti-trash"></i></button></td></tr>';
+  });
+  cont.innerHTML='<table><thead><tr><th>Fecha</th><th>Cliente</th><th>Descripción</th><th>Canal</th><th>Cant</th><th>Precio</th><th>Ingreso</th><th>Costo</th><th>Ganancia</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>';
+  document.getElementById('tot-v').textContent=fmt(tv);
+  document.getElementById('tot-vc').textContent=fmt(tc);
+  document.getElementById('tot-unidades').textContent=tu;
+  var vg=tv-tc;var el=document.getElementById('tot-vg');el.textContent=fmt(vg);el.style.color=vg>=0?'#3B6D11':'#A32D2D';
+  renderHistorial();
+}
+
+/* ===== GASTOS OPERATIVOS ===== */
+function agregarGasto(){
+  var desc=document.getElementById('g-desc').value.trim();
+  var cat=document.getElementById('g-cat').value;
+  var monto=parseFloat(document.getElementById('g-monto').value)||0;
+  var fecha=document.getElementById('g-fecha').value||hoy();
+  if(!desc||monto<=0){alert('Completá descripción y monto.');return;}
+  db.gastos.push({id:uid(),desc:desc,cat:cat,monto:monto,fecha:fecha,tipo:'operativo'});
+  save();renderGastos();renderResumen();
+  document.getElementById('g-desc').value='';document.getElementById('g-monto').value='';
+}
+function elimGasto(i){if(!confirm('¿Eliminar este gasto?'))return;db.gastos.splice(i,1);save();renderGastos();renderResumen();}
+function moverGastoAStock(i){
+  if(!confirm('¿Mover este gasto a Inversiones/Stock? No afectará la ganancia operativa.'))return;
+  var g=db.gastos[i];
+  db.inversiones.push({id:uid(),desc:g.desc,cat:'Stock / Insumos',monto:g.monto,fecha:g.fecha});
+  db.gastos.splice(i,1);
+  save();renderGastos();renderInversiones();renderResumen();
+}
+function renderGastos(){
+  var cont=document.getElementById('tabla-gastos');
+  if(!db.gastos.length){cont.innerHTML='<p class="empty">Sin gastos operativos todavía.</p>';document.getElementById('tot-g').textContent='$0';return;}
+  var tot=0,rows='';
+  db.gastos.forEach(function(g,i){
+    tot+=g.monto;
+    rows+='<tr><td>'+g.fecha+'</td><td>'+g.desc+'</td><td><span class="badge b-op">'+g.cat+'</span></td>';
+    rows+='<td style="color:#A32D2D;font-weight:600">'+fmt(g.monto)+'</td>';
+    rows+='<td style="white-space:nowrap">';
+    rows+='<button class="btn btn-inv" onclick="moverGastoAStock('+i+')" title="Mover a Stock/Inversiones"><i class="ti ti-package"></i> → Stock</button> ';
+    rows+='<button class="btn btn-d" onclick="elimGasto('+i+')"><i class="ti ti-trash"></i></button></td></tr>';
+  });
+  cont.innerHTML='<table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Monto</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>';
+  document.getElementById('tot-g').textContent=fmt(tot);
+  renderHistorial();
+}
+
+/* ===== INVERSIONES / STOCK ===== */
+function moverInversionAGasto(i){
+  if(!confirm('¿Mover a Gastos Operativos? Afectará la ganancia operativa.'))return;
+  var inv=db.inversiones[i];
+  db.gastos.push({id:uid(),desc:inv.desc,cat:inv.cat,monto:inv.monto,fecha:inv.fecha,tipo:'operativo'});
+  db.inversiones.splice(i,1);
+  save();renderInversiones();renderGastos();renderResumen();
+}
+function agregarInversion(){
+  var desc=document.getElementById('i-desc').value.trim();
+  var cat=document.getElementById('i-cat').value;
+  var monto=parseFloat(document.getElementById('i-monto').value)||0;
+  var fecha=document.getElementById('i-fecha').value||hoy();
+  if(!desc||monto<=0){alert('Completá descripción y monto.');return;}
+  db.inversiones.push({id:uid(),desc:desc,cat:cat,monto:monto,fecha:fecha});
+  save();renderInversiones();renderResumen();
+  document.getElementById('i-desc').value='';document.getElementById('i-monto').value='';
+}
+function elimInversion(i){if(!confirm('¿Eliminar este registro?'))return;db.inversiones.splice(i,1);save();renderInversiones();renderResumen();}
+function renderInversiones(){
+  var cont=document.getElementById('tabla-inversiones');
+  if(!db.inversiones.length){
+    cont.innerHTML='<p class="empty">Sin inversiones/stock registrados.</p>';
+    document.getElementById('tot-inv').textContent='$0';
+    document.getElementById('tot-stock').textContent='$0';
+    return;
+  }
+  var tot=0,totStock=0,rows='';
+  db.inversiones.forEach(function(inv,i){
+    tot+=inv.monto;
+    if(inv.cat==='Stock / Insumos'||inv.cat==='Insumos')totStock+=inv.monto;
+    var esStock=(inv.cat==='Stock / Insumos'||inv.cat==='Insumos');
+    rows+='<tr><td>'+inv.fecha+'</td><td>'+inv.desc+'</td>';
+    rows+='<td><span class="badge '+(esStock?'':'b-inv')+(esStock?'" style="background:#E8F4FD;color:#1A5F8A"':'"')+'>'+inv.cat+'</span></td>';
+    rows+='<td style="color:'+(esStock?'#1A5F8A':'#534AB7')+';font-weight:600">'+fmt(inv.monto)+'</td>';
+    rows+='<td style="white-space:nowrap">';
+    rows+='<button class="btn btn-op" onclick="moverInversionAGasto('+i+')" title="Mover a Gastos Operativos"><i class="ti ti-receipt"></i> → Operativo</button> ';
+    rows+='<button class="btn btn-d" onclick="elimInversion('+i+')"><i class="ti ti-trash"></i></button></td></tr>';
+  });
+  cont.innerHTML='<table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Monto</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>';
+  document.getElementById('tot-inv').textContent=fmt(tot);
+  document.getElementById('tot-stock').textContent=fmt(totStock);
+  renderHistorial();
+}
+
+/* ===== HISTORIAL ===== */
+function renderHistorial(){
+  var cont=document.getElementById('tabla-historial');
+  var todos=[];
+  db.ventas.forEach(function(v){todos.push({fecha:v.fecha,tipo:'Venta',desc:v.desc,det:v.canal,monto:v.total,cls:'bv'});});
+  db.gastos.forEach(function(g){todos.push({fecha:g.fecha,tipo:'Gasto Op.',desc:g.desc,det:g.cat,monto:-g.monto,cls:'bg2'});});
+  db.inversiones.forEach(function(inv){todos.push({fecha:inv.fecha,tipo:'Inversión',desc:inv.desc,det:inv.cat,monto:-inv.monto,cls:'b-inv'});});
+  todos.sort(function(a,b){return b.fecha.split('/').reverse().join('').localeCompare(a.fecha.split('/').reverse().join(''));});
+  if(!todos.length){cont.innerHTML='<p class="empty">Sin movimientos todavía.</p>';return;}
+  var rows='';
+  todos.forEach(function(m){
+    rows+='<tr><td>'+m.fecha+'</td><td><span class="badge '+m.cls+'">'+m.tipo+'</span></td><td>'+m.desc+'</td><td>'+m.det+'</td>';
+    rows+='<td style="font-weight:600;color:'+(m.monto>=0?'#3B6D11':'#A32D2D')+'">'+(m.monto>=0?'+':'')+fmt(m.monto)+'</td></tr>';
+  });
+  cont.innerHTML='<table><thead><tr><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Detalle</th><th>Monto</th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+
+/* ===== CAJA Y RETIROS ===== */
+function calcCaja(){
+  var catStock=['Stock / Insumos','Insumos'];
+  var catEquip=['Equipamiento','Herramientas','Moldes'];
+  var catFam=['Capital inicial','Aporte familiar'];
+
+  // ENTRADAS DE DINERO reales
+  var ventasCobradas=db.ventas.reduce(function(a,v){return a+v.total;},0);
+  var aportesFam=db.inversiones.reduce(function(a,i){return catFam.indexOf(i.cat)>=0?a+i.monto:a;},0);
+
+  // SALIDAS DE DINERO reales
+  var comprasStock=db.inversiones.reduce(function(a,i){return catStock.indexOf(i.cat)>=0?a+i.monto:a;},0);
+  var comprasEquip=db.inversiones.reduce(function(a,i){return catEquip.indexOf(i.cat)>=0?a+i.monto:a;},0);
+  var gastosOp=db.gastos.reduce(function(a,g){return a+g.monto;},0);
+  var retiros=db.retiros.reduce(function(a,r){return a+r.monto;},0);
+
+  // CAJA = entradas - salidas (estrictamente flujo de dinero)
+  var caja = aportesFam + ventasCobradas - comprasStock - comprasEquip - gastosOp - retiros;
+
+  // Patrimonio = lo que queda en activos
+  var patrim = caja + comprasStock + comprasEquip;
+
+  // Ganancia operativa = resultado económico (no es caja)
+  var costoProd=db.ventas.reduce(function(a,v){return a+(v.costoTotal||0);},0);
+  var ganOp=ventasCobradas-costoProd-gastosOp;
+
+  return{
+    caja:caja,
+    stock:comprasStock,
+    equip:comprasEquip,
+    fam:aportesFam,
+    patrim:patrim,
+    ganOp:ganOp,
+    retiros:retiros,
+    ventas:ventasCobradas,
+    gastosOp:gastosOp
+  };
+}
+
+function agregarRetiro(){
+  var desc=document.getElementById('ret-desc').value.trim();
+  var monto=parseFloat(document.getElementById('ret-monto').value)||0;
+  var fecha=document.getElementById('ret-fecha').value||hoy();
+  if(!desc||monto<=0){alert('Completá motivo y monto.');return;}
+  db.retiros.push({id:uid(),desc:desc,monto:monto,fecha:fecha});
+  save();renderCaja();renderResumen();
+  document.getElementById('ret-desc').value='';document.getElementById('ret-monto').value='';
+}
+function elimRetiro(i){if(!confirm('¿Eliminar este retiro?'))return;db.retiros.splice(i,1);save();renderCaja();renderResumen();}
+
+function renderCaja(){
+  var c=calcCaja();
+  // Banner principal
+  var cajaEl=document.getElementById('caja-total');
+  if(cajaEl){cajaEl.textContent=fmt(c.caja);cajaEl.style.color=c.caja>=0?'#27500A':'#A32D2D';}
+  var dispEl=document.getElementById('caja-disp');
+  if(dispEl){dispEl.textContent=fmt(c.caja);dispEl.style.color=c.caja>=0?'#27500A':'#A32D2D';}
+  if(document.getElementById('caja-stock'))document.getElementById('caja-stock').textContent=fmt(c.stock);
+  if(document.getElementById('caja-equip'))document.getElementById('caja-equip').textContent=fmt(c.equip);
+  if(document.getElementById('caja-fam'))document.getElementById('caja-fam').textContent=fmt(c.fam);
+  if(document.getElementById('caja-patrim'))document.getElementById('caja-patrim').textContent=fmt(c.patrim);
+  if(document.getElementById('caja-generado'))document.getElementById('caja-generado').textContent=fmt(c.ganOp);
+
+  // Desglose de caja
+  var det=document.getElementById('caja-detalle');
+  if(det){
+    det.innerHTML=
+      '<div class="pl-row"><span style="color:#3B6D11">+ Aportes familiares recibidos</span><span style="color:#3B6D11;font-weight:600">'+fmt(c.fam)+'</span></div>'+
+      '<div class="pl-row"><span style="color:#3B6D11">+ Ingresos por ventas cobrados</span><span style="color:#3B6D11;font-weight:600">'+fmt(c.ventas)+'</span></div>'+
+      '<div class="pl-row"><span style="color:#A32D2D">— Compras de stock / insumos</span><span style="color:#A32D2D;font-weight:600">'+fmt(c.stock)+'</span></div>'+
+      '<div class="pl-row"><span style="color:#A32D2D">— Compras de equipamiento</span><span style="color:#A32D2D;font-weight:600">'+fmt(c.equip)+'</span></div>'+
+      '<div class="pl-row"><span style="color:#A32D2D">— Gastos operativos pagados</span><span style="color:#A32D2D;font-weight:600">'+fmt(c.gastosOp)+'</span></div>'+
+      '<div class="pl-row"><span style="color:#A32D2D">— Retiros de dinero</span><span style="color:#A32D2D;font-weight:600">'+fmt(c.retiros)+'</span></div>'+
+      '<div class="pl-row total" style="font-size:15px"><span>💵 Caja disponible</span><span style="color:'+(c.caja>=0?'#27500A':'#A32D2D')+'">'+fmt(c.caja)+'</span></div>';
+  }
+
+  // Tabla retiros
+  var cont=document.getElementById('tabla-retiros');
+  if(!cont)return;
+  if(!db.retiros.length){cont.innerHTML='<p class="empty">Sin retiros registrados.</p>';return;}
+  var rows='';var tot=0;
+  db.retiros.forEach(function(r,i){
+    tot+=r.monto;
+    rows+='<tr><td>'+r.fecha+'</td><td>'+r.desc+'</td><td style="color:#A32D2D;font-weight:600">'+fmt(r.monto)+'</td>';
+    rows+='<td><button class="btn btn-d" onclick="elimRetiro('+i+')"><i class="ti ti-trash"></i></button></td></tr>';
+  });
+  cont.innerHTML='<table><thead><tr><th>Fecha</th><th>Motivo</th><th>Monto</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>';
+  cont.innerHTML+='<div style="margin-top:.7rem"><div class="pl-block"><div class="lbl">Total retirado</div><div class="val" style="color:#A32D2D">'+fmt(tot)+'</div></div></div>';
+}
+
+function calcSimulador(){
+  var objetivo=parseFloat(document.getElementById('sim-objetivo').value)||1000000;
+  var stockMin=parseFloat(document.getElementById('sim-stock-min').value)||200000;
+  var ventasSem=parseFloat(document.getElementById('sim-ventas-sem').value)||15;
+  var precioMD=parseFloat(document.getElementById('sim-precio-md').value)||11250;
+  var res=document.getElementById('sim-resultado');
+  var tabla=document.getElementById('sim-tabla');
+  if(!res||!tabla)return;
+
+  var c=calcCaja();
+
+  // Por cada media docena vendida:
+  // - Ingreso: precioMD
+  // - Costo producción ≈ 46% del precio (basado en datos reales del negocio)
+  var pctCosto=0.46;
+  var costoMD=precioMD*pctCosto;
+  // Reposición de stock: asumimos que reinvertís el costo en insumos para seguir produciendo
+  var gananciaNeta=precioMD-costoMD; // lo que queda disponible por MD vendida
+  var ingSemanal=ventasSem*gananciaNeta;
+  var stockActual=c.stock;
+  var cajaActual=c.caja;
+
+  // Simulación semana a semana
+  var semanas=[];
+  var cajaSim=cajaActual;
+  var stockSim=stockActual;
+  var semana=0;
+  var maxSem=104; // máximo 2 años
+
+  while(cajaSim<objetivo && semana<maxSem){
+    semana++;
+    // Ingresos de la semana
+    cajaSim+=ingSemanal;
+    // Reposición de stock si está por debajo del mínimo
+    if(stockSim<stockMin){
+      var aReponer=stockMin-stockSim;
+      var reposicion=Math.min(aReponer, cajaSim*0.3); // máximo 30% de caja para reponer
+      cajaSim-=reposicion;
+      stockSim+=reposicion;
+    }
+    semanas.push({sem:semana, caja:Math.round(cajaSim), stock:Math.round(stockSim)});
+  }
+
+  var llegaste=cajaSim>=objetivo;
+  var cajaFinal=cajaSim;
+  var meses=(semana/4).toFixed(1);
+
+  // Resultado principal
+  var color=llegaste?'#27500A':'#A32D2D';
+  var icon=llegaste?'🎉':'⏳';
+  res.innerHTML=
+    '<div style="background:'+(llegaste?'#EAF3DE':'#FFF3E8')+';border:.5px solid '+(llegaste?'#3B6D11':'#D4A090')+';border-radius:12px;padding:1rem 1.2rem;font-family:sans-serif">'+
+    '<div style="font-size:22px;font-weight:700;color:'+color+';margin-bottom:6px">'+icon+' '+(llegaste?'Llegás en '+semana+' semanas ('+meses+' meses)':'No llegás en 2 años con este ritmo')+'</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:.75rem">'+
+    '<div style="background:rgba(255,255,255,.6);border-radius:8px;padding:.6rem .9rem"><div style="font-size:11px;color:var(--textos)">Ganancia neta por MD</div><div style="font-size:16px;font-weight:700;color:#3B6D11">'+fmt(gananciaNeta)+'</div></div>'+
+    '<div style="background:rgba(255,255,255,.6);border-radius:8px;padding:.6rem .9rem"><div style="font-size:11px;color:var(--textos)">Ganancia neta por semana</div><div style="font-size:16px;font-weight:700;color:#3B6D11">'+fmt(ingSemanal)+'</div></div>'+
+    '<div style="background:rgba(255,255,255,.6);border-radius:8px;padding:.6rem .9rem"><div style="font-size:11px;color:var(--textos)">Caja actual</div><div style="font-size:16px;font-weight:700;color:var(--marron)">'+fmt(cajaActual)+'</div></div>'+
+    '<div style="background:rgba(255,255,255,.6);border-radius:8px;padding:.6rem .9rem"><div style="font-size:11px;color:var(--textos)">Te falta generar</div><div style="font-size:16px;font-weight:700;color:'+color+'">'+fmt(Math.max(0,objetivo-cajaActual))+'</div></div>'+
+    '</div>'+
+    (llegaste?'<div style="margin-top:.75rem;font-size:12px;color:#3B6D11;line-height:1.6">✅ Vendiendo <strong>'+ventasSem+' medias docenas por semana</strong> y manteniendo <strong>'+fmt(stockMin)+' de stock mínimo</strong>, en la semana '+semana+' tenés la plata para el celular y el negocio sigue funcionando solo.</div>':
+    '<div style="margin-top:.75rem;font-size:12px;color:#8B4513;line-height:1.6">⚠️ Probá aumentar las ventas semanales o bajar el objetivo de stock mínimo para llegar antes.</div>')+
+    '</div>';
+
+  // Tabla de proyección (cada 4 semanas)
+  if(llegaste&&semanas.length){
+    var filas='';
+    var hitos=[1,2,3,4,6,8,10,12,16,20,semana];
+    var vistos={};
+    hitos.forEach(function(s){
+      if(s<=semanas.length&&!vistos[s]){
+        vistos[s]=true;
+        var d=semanas[s-1];
+        var esObjetivo=s===semana;
+        filas+='<tr style="'+(esObjetivo?'background:#EAF3DE;font-weight:700':'')+'">';
+        filas+='<td>Semana '+s+'</td>';
+        filas+='<td style="color:#3B6D11;font-weight:600">'+fmt(d.caja)+'</td>';
+        filas+='<td style="color:#1A5F8A">'+fmt(d.stock)+'</td>';
+        var faltaObj=Math.max(0,objetivo-d.caja);
+        filas+='<td style="color:'+(faltaObj===0?'#3B6D11':'#A32D2D')+'">'+( faltaObj===0?'✅ Llegaste!':fmt(faltaObj))+' </td>';
+        filas+='</tr>';
+      }
+    });
+    tabla.innerHTML='<div style="font-size:12px;font-weight:600;color:var(--marron);font-family:sans-serif;margin-bottom:6px">Proyección semana a semana:</div>'+
+      '<table><thead><tr><th>Semana</th><th>Caja proyectada</th><th>Stock</th><th>Te falta para el objetivo</th></tr></thead><tbody>'+filas+'</tbody></table>';
+  } else {
+    tabla.innerHTML='';
+  }
+}
+
+/* ===== RESUMEN / P&L ===== */
+var chartEvol=null;
+function renderResumen(){
+  var c=calcCaja();
+  var ingresos=c.ventas;
+  var costoProd=db.ventas.reduce(function(a,v){return a+(v.costoTotal||0);},0);
+  var ganBruta=ingresos-costoProd;
+  var gastosOp=c.gastosOp;
+  var ganOp=c.ganOp;
+  var valorStock=c.stock;
+  var valorEquip=c.equip;
+  var aporteFam=c.fam;
+  var retiros=c.retiros;
+  var caja=c.caja;
+  var patrim=c.patrim;
+
+  // Dashboard 4 indicadores
+  document.getElementById('res-dashboard').innerHTML=
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:1rem">'+
+    '<div class="pl-block" style="background:linear-gradient(135deg,#EAF3DE,#F5F5DE);border-color:#3B6D11;border-width:1px">'+
+      '<div class="lbl" style="color:#27500A;font-weight:600">💵 Caja disponible</div>'+
+      '<div class="val" style="color:'+(caja>=0?'#27500A':'#A32D2D')+'">'+fmt(caja)+'</div>'+
+      '<div style="font-size:10px;color:#3B6D11;font-family:sans-serif;margin-top:2px">Dinero líquido hoy</div>'+
+    '</div>'+
+    '<div class="pl-block" style="background:#E8F4FD;border-color:#90C8EC">'+
+      '<div class="lbl" style="color:#1A5F8A">📦 Valor de stock</div>'+
+      '<div class="val" style="color:#1A5F8A">'+fmt(valorStock)+'</div>'+
+      '<div style="font-size:10px;color:#1A5F8A;font-family:sans-serif;margin-top:2px">Capital en mercadería</div>'+
+    '</div>'+
+    '<div class="pl-block" style="background:#EAF3DE;border-color:#3B6D11">'+
+      '<div class="lbl" style="color:#27500A">📈 Ganancia acumulada</div>'+
+      '<div class="val" style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</div>'+
+      '<div style="font-size:10px;color:#3B6D11;font-family:sans-serif;margin-top:2px">Resultado económico del negocio</div>'+
+    '</div>'+
+    '<div class="pl-block" style="background:var(--crema2);border-color:var(--borde)">'+
+      '<div class="lbl">💼 Patrimonio del negocio</div>'+
+      '<div class="val" style="color:var(--marron)">'+fmt(patrim)+'</div>'+
+      '<div style="font-size:10px;color:var(--textos);font-family:sans-serif;margin-top:2px">Caja + Stock + Equipamiento</div>'+
+    '</div>'+
+    '</div>'+
+    '<div style="background:#FFF8F0;border:.5px solid var(--borde);border-radius:12px;padding:.7rem 1rem;margin-bottom:1rem;font-size:12px;font-family:sans-serif;color:var(--textos);line-height:1.7">'+
+    '⚡ <strong>Ganancia ≠ Caja:</strong> la ganancia es el resultado económico. La caja es el dinero líquido real — puede ser menor porque parte fue reinvertida en stock o equipamiento.'+
+    '</div>';
+
+  // P&L
+  document.getElementById('res-pl').innerHTML=
+    '<div class="card"><div class="card-title"><i class="ti ti-report-money"></i> Estado de resultados</div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">Ingresos por ventas</span><span style="color:#3B6D11;font-weight:700">'+fmt(ingresos)+'</span></div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">— Costo de producción (recetas)</span><span style="color:#A32D2D">'+fmt(costoProd)+'</span></div>'+
+    '<div class="pl-row total"><span>Ganancia bruta</span><span style="color:'+(ganBruta>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganBruta)+'</span></div>'+
+    '<div style="height:.5rem"></div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">— Gastos operativos</span><span style="color:#A32D2D">'+fmt(gastosOp)+'</span></div>'+
+    '<div class="pl-row total" style="background:#EAF3DE"><span>Ganancia operativa (resultado económico)</span><span style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</span></div>'+
+    '<div style="height:.75rem"></div>'+
+    '<div style="font-size:11px;font-family:sans-serif;color:var(--textos);margin-bottom:4px;padding:0 .1rem">No afectan el resultado económico:</div>'+
+    '<div class="pl-row" style="background:#E8F4FD;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#1A5F8A"><i class="ti ti-package"></i> Valor stock / insumos <small style="font-weight:400;font-size:11px">(capital inmovilizado)</small></span><span style="color:#1A5F8A;font-weight:700">'+fmt(valorStock)+'</span></div>'+
+    '<div class="pl-row" style="background:#FFF3E8;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#8B4513"><i class="ti ti-tools"></i> Equipamiento / activos <small style="font-weight:400;font-size:11px">(bienes del negocio)</small></span><span style="color:#8B4513;font-weight:700">'+fmt(valorEquip)+'</span></div>'+
+    '<div class="pl-row" style="background:#FEF0F8;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#9C2779"><i class="ti ti-heart"></i> Aporte familiar a Alma <small style="font-weight:400;font-size:11px">(regalo, no es deuda)</small></span><span style="color:#9C2779;font-weight:700">'+fmt(aporteFam)+'</span></div>'+
+    (retiros>0?'<div class="pl-row" style="background:#FFF0F0;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px"><span style="color:#A32D2D"><i class="ti ti-arrow-up-circle"></i> Retiros realizados</span><span style="color:#A32D2D;font-weight:700">'+fmt(retiros)+'</span></div>':'')+
+    '<div style="height:.5rem"></div>'+
+    '<div class="pl-row total" style="background:var(--crema2);font-size:15px"><span>Resultado neto del negocio</span><span style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</span></div>'+
+    '</div>';
+
+  document.getElementById('res-inv').innerHTML='';
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:1rem">'+
+    '<div class="pl-block" style="background:linear-gradient(135deg,#EAF3DE,#F5F5DE);border-color:#3B6D11;border-width:1px">'+
+      '<div class="lbl" style="color:#27500A;font-weight:600">💵 Caja disponible</div>'+
+      '<div class="val" style="color:'+(caja>=0?'#27500A':'#A32D2D')+'">'+fmt(caja)+'</div>'+
+      '<div style="font-size:10px;color:#3B6D11;font-family:sans-serif;margin-top:2px">Dinero líquido hoy</div>'+
+    '</div>'+
+    '<div class="pl-block" style="background:#E8F4FD;border-color:#90C8EC">'+
+      '<div class="lbl" style="color:#1A5F8A">📦 Valor de stock</div>'+
+      '<div class="val" style="color:#1A5F8A">'+fmt(valorStock)+'</div>'+
+      '<div style="font-size:10px;color:#1A5F8A;font-family:sans-serif;margin-top:2px">Capital en mercadería</div>'+
+    '</div>'+
+    '<div class="pl-block" style="background:#EAF3DE;border-color:#3B6D11">'+
+      '<div class="lbl" style="color:#27500A">📈 Ganancia acumulada</div>'+
+      '<div class="val" style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</div>'+
+      '<div style="font-size:10px;color:#3B6D11;font-family:sans-serif;margin-top:2px">Resultado económico del negocio</div>'+
+    '</div>'+
+    '<div class="pl-block" style="background:var(--crema2);border-color:var(--borde)">'+
+      '<div class="lbl">💼 Patrimonio del negocio</div>'+
+      '<div class="val" style="color:var(--marron)">'+fmt(patrim)+'</div>'+
+      '<div style="font-size:10px;color:var(--textos);font-family:sans-serif;margin-top:2px">Caja + Stock + Equipamiento</div>'+
+    '</div>'+
+    '</div>'+
+    '<div style="background:#FFF8F0;border:.5px solid var(--borde);border-radius:12px;padding:.7rem 1rem;margin-bottom:1rem;font-size:12px;font-family:sans-serif;color:var(--textos);line-height:1.7">'+
+    '⚡ <strong>Ganancia ≠ Caja:</strong> la ganancia muestra lo que el negocio generó económicamente. La caja muestra el dinero líquido real, que puede ser menor porque parte fue reinvertida en stock.'+
+    '</div>';
+
+  // P&L
+  document.getElementById('res-pl').innerHTML=
+    '<div class="card"><div class="card-title"><i class="ti ti-report-money"></i> Estado de resultados</div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">Ingresos por ventas</span><span style="color:#3B6D11;font-weight:700">'+fmt(ingresos)+'</span></div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">— Costo de producción (recetas)</span><span style="color:#A32D2D">'+fmt(costoProd)+'</span></div>'+
+    '<div class="pl-row total"><span>Ganancia bruta</span><span style="color:'+(ganBruta>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganBruta)+'</span></div>'+
+    '<div style="height:.5rem"></div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">— Gastos operativos</span><span style="color:#A32D2D">'+fmt(gastosOp)+'</span></div>'+
+    '<div class="pl-row total" style="background:#EAF3DE"><span>Ganancia operativa (resultado económico)</span><span style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</span></div>'+
+    '<div style="height:.75rem"></div>'+
+    '<div style="font-size:11px;font-family:sans-serif;color:var(--textos);margin-bottom:4px;padding:0 .1rem">No afectan el resultado económico:</div>'+
+    '<div class="pl-row" style="background:#E8F4FD;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#1A5F8A"><i class="ti ti-package"></i> Valor stock / insumos <small style="font-weight:400;font-size:11px">(capital inmovilizado)</small></span><span style="color:#1A5F8A;font-weight:700">'+fmt(valorStock)+'</span></div>'+
+    '<div class="pl-row" style="background:#FFF3E8;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#8B4513"><i class="ti ti-tools"></i> Equipamiento / activos <small style="font-weight:400;font-size:11px">(bienes del negocio)</small></span><span style="color:#8B4513;font-weight:700">'+fmt(valorEquip)+'</span></div>'+
+    '<div class="pl-row" style="background:#FEF0F8;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#9C2779"><i class="ti ti-heart"></i> Aporte familiar a Alma <small style="font-weight:400;font-size:11px">(regalo, no es deuda)</small></span><span style="color:#9C2779;font-weight:700">'+fmt(aporteFam)+'</span></div>'+
+    (retiros>0?'<div class="pl-row" style="background:#FFF0F0;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px"><span style="color:#A32D2D"><i class="ti ti-arrow-up-circle"></i> Retiros realizados</span><span style="color:#A32D2D;font-weight:700">'+fmt(retiros)+'</span></div>':'')+
+    '<div style="height:.5rem"></div>'+
+    '<div class="pl-row total" style="background:var(--crema2);font-size:15px"><span>Resultado neto del negocio</span><span style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</span></div>'+
+    '</div>';
+
+  document.getElementById('res-inv').innerHTML='';
+
+    '<div class="card"><div class="card-title"><i class="ti ti-report-money"></i> Estado de resultados</div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">Ingresos por ventas</span><span style="color:#3B6D11;font-weight:700">'+fmt(ingresos)+'</span></div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">— Costo de producción (recetas)</span><span style="color:#A32D2D">'+fmt(costoProd)+'</span></div>'+
+    '<div class="pl-row total"><span>Ganancia bruta</span><span style="color:'+(ganBruta>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganBruta)+'</span></div>'+
+    '<div style="height:.5rem"></div>'+
+    '<div class="pl-row"><span style="color:var(--textos)">— Gastos operativos</span><span style="color:#A32D2D">'+fmt(gastosOp)+'</span></div>'+
+    '<div class="pl-row total" style="background:#EAF3DE"><span>Ganancia operativa</span><span style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</span></div>'+
+    '<div style="height:.75rem"></div>'+
+    '<div style="font-size:11px;font-family:sans-serif;color:var(--textos);margin-bottom:4px;padding:0 .1rem">Registros que no afectan el resultado:</div>'+
+    '<div class="pl-row" style="background:#E8F4FD;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#1A5F8A"><i class="ti ti-package"></i> Valor stock / insumos <small style="font-weight:400;font-size:11px">(capital inmovilizado)</small></span><span style="color:#1A5F8A;font-weight:700">'+fmt(valorStock)+'</span></div>'+
+    '<div class="pl-row" style="background:#FFF3E8;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px;margin-bottom:3px"><span style="color:#8B4513"><i class="ti ti-tools"></i> Equipamiento / activos <small style="font-weight:400;font-size:11px">(bienes del negocio)</small></span><span style="color:#8B4513;font-weight:700">'+fmt(valorEquip)+'</span></div>'+
+    '<div class="pl-row" style="background:#FEF0F8;margin:0 -.1rem;padding:.35rem .1rem;border-radius:6px"><span style="color:#9C2779"><i class="ti ti-heart"></i> Aporte familiar a Alma <small style="font-weight:400;font-size:11px">(regalo, no es deuda)</small></span><span style="color:#9C2779;font-weight:700">'+fmt(aporteFam)+'</span></div>'+
+    '<div style="height:.5rem"></div>'+
+    '<div class="pl-row total" style="background:var(--crema2);font-size:15px"><span>Resultado neto del negocio</span><span style="color:'+(ganOp>=0?'#3B6D11':'#A32D2D')+'">'+fmt(ganOp)+'</span></div>'+
+    '</div>';
+
+  // Gráfico
+  var meses={};
+  db.ventas.forEach(function(v){var p=v.fecha.split('/');if(p.length<3)return;var k=p[2]+'-'+p[1].padStart(2,'0');if(!meses[k])meses[k]={v:0,c:0,g:0};meses[k].v+=v.total;meses[k].c+=v.costoTotal||0;});
+  db.gastos.forEach(function(g){var p=g.fecha.split('/');if(p.length<3)return;var k=p[2]+'-'+p[1].padStart(2,'0');if(!meses[k])meses[k]={v:0,c:0,g:0};meses[k].g+=g.monto;});
+  var keys=Object.keys(meses).sort();
+  var mN=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  var labels=keys.map(function(k){var p=k.split('-');return mN[parseInt(p[1])-1]+' '+p[0].slice(2);});
+  var vD=keys.map(function(k){return Math.round(meses[k].v);});
+  var gD=keys.map(function(k){return Math.round(meses[k].v-meses[k].c-meses[k].g);});
+  var cEl=document.getElementById('chartEvol');
+  if(!cEl)return;
+  if(chartEvol){chartEvol.destroy();chartEvol=null;}
+  if(!keys.length){cEl.parentElement.innerHTML='<p class="empty">Agregá ventas o gastos para ver la evolución.</p>';return;}
+  chartEvol=new Chart(cEl.getContext('2d'),{type:'bar',data:{labels:labels,datasets:[
+    {label:'Ingresos',data:vD,backgroundColor:'#A0522D',borderRadius:5,borderSkipped:false},
+    {label:'Ganancia operativa',data:gD,type:'line',borderColor:'#3B6D11',backgroundColor:'transparent',tension:0.35,pointRadius:4,pointBackgroundColor:'#3B6D11',borderWidth:2}
+  ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+    scales:{x:{ticks:{autoSkip:false,color:'#7A4030',font:{size:11}},grid:{display:false}},
+      y:{ticks:{callback:function(v){return'$'+Math.round(v).toLocaleString('es-AR');},color:'#7A4030',font:{size:11}},grid:{color:'rgba(196,132,106,0.15)'}}}}});
+}
+
+/* ===== BACKUP ===== */
+function exportarDatos(){
+  var json=JSON.stringify(db,null,2);
+  var blob=new Blob([json],{type:'application/json'});
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement('a');
+  var fecha=new Date();
+  var nombre='alma_tentacion_backup_'+fecha.getFullYear()+String(fecha.getMonth()+1).padStart(2,'0')+String(fecha.getDate()).padStart(2,'0')+'.json';
+  a.href=url;a.download=nombre;a.click();
+  URL.revokeObjectURL(url);
+  document.getElementById('backup-estado').textContent='Backup guardado hoy '+hoy();
+  document.getElementById('backup-estado').style.color='#3B6D11';
+}
+function importarDatos(event){
+  var file=event.target.files[0];if(!file)return;
+  if(!confirm('¿Cargar este backup? Reemplazará todos los datos actuales.'))return;
+  var reader=new FileReader();
+  reader.onload=function(e){
+    try{
+      var parsed=JSON.parse(e.target.result);
+      if(!parsed.ventas&&!parsed.gastos&&!parsed.recetas){alert('El archivo no parece un backup válido de Alma Tentación.');return;}
+      db.ventas=parsed.ventas||[];
+      db.gastos=parsed.gastos||[];
+      db.recetas=parsed.recetas||[];
+      db.insumos=parsed.insumos||[];
+      db.inversiones=parsed.inversiones||[];
+      db.precios=parsed.precios||[];
+      db.retiros=parsed.retiros||[];
+      db.pedidos=parsed.pedidos||[];
+      // Migración
+      db.gastos.forEach(function(g){if(!g.tipo)g.tipo='operativo';});
+      db.precios.forEach(function(p){if(!p.composicion)p.composicion=[];});
+      save();
+      renderInsumos();renderVSelectReceta();renderPreciosSelect();renderVentaSelect();
+      renderVentas();renderGastos();renderInversiones();renderCaja();renderPedidos();actualizarBadgePedidos();renderHistorial();renderResumen();
+      showTab('resumen');
+      document.getElementById('backup-estado').textContent='Backup cargado correctamente — '+hoy();
+      document.getElementById('backup-estado').style.color='#3B6D11';
+      alert('¡Datos cargados! Todo tu historial está restaurado.');
+    }catch(err){alert('Error al leer el archivo. Asegurate de que sea un backup de Alma Tentación.');}
+  };
+  reader.readAsText(file);
+  event.target.value='';
+}
+
+/* ===== INIT ===== */
+if(!db.precios)db.precios=[];
+// Migrar precios viejos que usen rid en lugar de composicion
+db.precios.forEach(function(p){
+  if(!p.composicion)p.composicion=[];
+  if(p.rid&&p.composicion.length===0&&p.cantidad>0){
+    p.composicion=[{rid:p.rid,cantidad:p.cantidad}];
+  }
+});
+// Pre-cargar los 3 precios de Alma Tentación si no hay ninguno
+if(db.precios.length===0){
+  db.precios=[
+    {id:uid(),nombre:'Media docena DDL',precio:11000,cantidad:6,composicion:[]},
+    {id:uid(),nombre:'Media docena surtidos',precio:11250,cantidad:6,composicion:[]},
+    {id:uid(),nombre:'Media docena frutos rojos',precio:11500,cantidad:6,composicion:[]}
+  ];
+  save();
+}
+document.getElementById('v-fecha').value=hoy();
+document.getElementById('vr-fecha').value=hoy();
+document.getElementById('g-fecha').value=hoy();
+document.getElementById('i-fecha').value=hoy();
+document.getElementById('ret-fecha').value=hoy();
+if(!db.retiros)db.retiros=[];
+if(!db.pedidos)db.pedidos=[];
+renderInsumos();renderVSelectReceta();renderPreciosSelect();renderVentaSelect();renderPedidosSelect();
+renderVentas();renderGastos();renderInversiones();renderCaja();renderPedidos();actualizarBadgePedidos();renderHistorial();renderResumen();
+setTimeout(calcSimulador,100);
+</script>
+</body>
+</html>
